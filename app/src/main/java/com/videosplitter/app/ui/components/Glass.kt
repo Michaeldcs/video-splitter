@@ -293,6 +293,7 @@ fun RoundToolButton(
     caption: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    size: Dp = 62.dp,
     onClick: () -> Unit,
     icon: @Composable BoxScope.() -> Unit,
 ) {
@@ -301,7 +302,7 @@ fun RoundToolButton(
         Box(
             Modifier
                 .springDraggable()
-                .size(62.dp)
+                .size(size)
                 .iosClickable(pressedScale = 0.9f, onClick = onClick)
                 .glass(CircleShape, strong = selected)
                 .border(1.5.dp, ring, CircleShape),

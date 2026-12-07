@@ -213,7 +213,7 @@ class ExportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 outputSize = target,
                 sourceDisplaySize = Size(maxOf(2, displayW), maxOf(2, displayH)),
                 videoBitrate = target?.let { resolution.videoBitrate(it) },
-                overlay = OverlaySpec(layers = layers, clipNumber = if (job.clipSequence) clip.clipIndex else null),
+                overlay = OverlaySpec(layers = layers, clipNumber = clip.clipIndex, counterCircle = job.clipSequence),
                 look = look,
                 hasAudio = true,
             )

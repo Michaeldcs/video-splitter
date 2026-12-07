@@ -10,10 +10,12 @@ import com.videosplitter.core.VideoEffect
  */
 data class OverlaySpec(
     val layers: List<OverlayLayer> = emptyList(),
-    /** 1-based number shown in the circle at the top, or null when the counter is off. */
+    /** 1-based number of the clip being rendered (used by Number layers: "parte 2" -> "parte 3"…). */
     val clipNumber: Int? = null,
+    /** Old fixed circle at the top centre (revision 2); the Number tool replaces it. */
+    val counterCircle: Boolean = false,
 ) {
-    val isEmpty: Boolean get() = layers.isEmpty() && clipNumber == null
+    val isEmpty: Boolean get() = layers.isEmpty() && !counterCircle
 }
 
 data class LookSpec(

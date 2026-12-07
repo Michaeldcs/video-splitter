@@ -26,7 +26,65 @@ enum class TextFont(val label: String, val family: String, val bold: Boolean = f
     CASUAL("Casual", "casual"),
     CURSIVE("Script", "cursive"),
     SMALLCAPS("Small caps", "sans-serif-smallcaps"),
-    ITALIC("Italic", "sans-serif", bold = true, italic = true);
+    ITALIC("Italic", "sans-serif", bold = true, italic = true),
+    MEDIUM("Medium", "sans-serif-medium"),
+    THIN("Thin", "sans-serif-thin"),
+    CONDENSED_LIGHT("Narrow", "sans-serif-condensed-light"),
+    SERIF_MONO("Typewriter", "serif-monospace"),
+    MONO_BOLD("Code", "monospace", bold = true),
+    CASUAL_BOLD("Marker", "casual", bold = true),
+    CURSIVE_BOLD("Brush", "cursive", bold = true),
+    SERIF_BOLD("Headline", "serif", bold = true),
+    BLACK_ITALIC("Sport", "sans-serif-black", italic = true);
+}
+
+/**
+ * Text effects, as in text editors. A colour of 0 means "off".
+ * [outline] stroke around the letters, [shadow] soft drop shadow, [glow] coloured halo,
+ * [gradientTo] the letters fade from the text colour (top) to this colour (bottom),
+ * [upper] writes everything in capitals.
+ */
+data class TextFx(
+    val outline: Int = 0,
+    val shadow: Boolean = false,
+    val glow: Int = 0,
+    val gradientTo: Int = 0,
+    val upper: Boolean = false,
+) {
+    fun encode(): String = listOf(outline, if (shadow) 1 else 0, glow, gradientTo, if (upper) 1 else 0).joinToString(",")
+
+    companion object {
+        fun decode(s: String?): TextFx {
+            val p = s?.split(',')?.mapNotNull { it.toIntOrNull() } ?: return TextFx()
+            if (p.size < 5) return TextFx()
+            return TextFx(p[0], p[1] == 1, p[2], p[3], p[4] == 1)
+        }
+    }
+}
+
+/** Ready-made looks for a text or number: font + colours + shape + effects in one tap. */
+enum class TextTheme(
+    val label: String,
+    val font: TextFont,
+    val color: Int,
+    val shape: TextShape,
+    val shapeColor: Int,
+    val fx: TextFx,
+) {
+    CLASSIC("Classic", TextFont.BOLD, 0xFFFFFFFF.toInt(), TextShape.ROUNDED, 0x99000000.toInt(), TextFx()),
+    NEON("Neon", TextFont.CONDENSED, 0xFFFFFFFF.toInt(), TextShape.NONE, 0, TextFx(glow = 0xFF00E5FF.toInt())),
+    NEON_PINK("Neon pink", TextFont.CURSIVE_BOLD, 0xFFFFE4F2.toInt(), TextShape.NONE, 0, TextFx(glow = 0xFFFF2D95.toInt())),
+    BOLD_OUTLINE("Bold outline", TextFont.BLACK, 0xFFFFFFFF.toInt(), TextShape.NONE, 0, TextFx(outline = 0xFF000000.toInt(), upper = true)),
+    GOLD("Gold", TextFont.SERIF_BOLD, 0xFFFFF1A8.toInt(), TextShape.NONE, 0, TextFx(outline = 0xFF5A3A00.toInt(), shadow = true, gradientTo = 0xFFC98A00.toInt())),
+    FIRE("Fire", TextFont.BLACK_ITALIC, 0xFFFFE14D.toInt(), TextShape.NONE, 0, TextFx(outline = 0xFF7A0000.toInt(), glow = 0xFFFF5A00.toInt(), gradientTo = 0xFFFF2A00.toInt(), upper = true)),
+    ICE("Ice", TextFont.MEDIUM, 0xFFFFFFFF.toInt(), TextShape.NONE, 0, TextFx(outline = 0xFF0A4A7A.toInt(), gradientTo = 0xFF7FD8FF.toInt(), glow = 0x8800B7FF.toInt())),
+    COMIC("Comic", TextFont.CASUAL_BOLD, 0xFF000000.toInt(), TextShape.BURST, 0xFFFFD60A.toInt(), TextFx(upper = true)),
+    STICKER("Sticker", TextFont.BLACK, 0xFFFF375F.toInt(), TextShape.PILL, 0xFFFFFFFF.toInt(), TextFx(shadow = true)),
+    RETRO("Retro", TextFont.SERIF_MONO, 0xFFFFB347.toInt(), TextShape.NONE, 0, TextFx(outline = 0xFF3B1F0E.toInt(), shadow = true)),
+    CANDY("Candy", TextFont.CURSIVE_BOLD, 0xFFFF7EB9.toInt(), TextShape.NONE, 0, TextFx(outline = 0xFFFFFFFF.toInt(), gradientTo = 0xFF8A5CFF.toInt())),
+    MINIMAL("Minimal", TextFont.THIN, 0xFFFFFFFF.toInt(), TextShape.NONE, 0, TextFx(shadow = true)),
+    NEWS("News", TextFont.CONDENSED, 0xFFFFFFFF.toInt(), TextShape.ROUNDED, 0xFFD70015.toInt(), TextFx(upper = true)),
+    SUBTITLE("Subtitle", TextFont.MEDIUM, 0xFFFFD60A.toInt(), TextShape.NONE, 0, TextFx(outline = 0xFF000000.toInt())),
 }
 
 /** Shape drawn behind a text (or around it). */
@@ -72,7 +130,12 @@ data class TextLayer(
     override val scale: Float = 1f,
     override val opacity: Float = 1f,
     override val rotation: Float = 0f,
+    val fx: TextFx = TextFx(),
 ) : OverlayLayer {
+    /** What is actually drawn (capitals when the "ABC" effect is on). */
+    val shownText: String get() = if (fx.upper) text.uppercase() else text
+    fun withTheme(t: TextTheme) = copy(font = t.font, color = t.color, shape = t.shape, shapeColor = if (t.shape == TextShape.NONE) shapeColor else t.shapeColor, fx = t.fx)
+
     override fun moved(x: Float, y: Float) = copy(x = LayerGeometry.clamp01(x), y = LayerGeometry.clamp01(y))
     override fun scaled(scale: Float) = copy(scale = LayerGeometry.clampScale(scale))
     override fun withOpacity(opacity: Float) = copy(opacity = LayerGeometry.clampOpacity(opacity))
@@ -94,6 +157,60 @@ data class EmojiLayer(
     override fun rotated(degrees: Float) = copy(rotation = LayerGeometry.normalizeDegrees(degrees))
 }
 
+/**
+ * Clip number, a movable layer like text: every clip shows its own number from [template].
+ * "1" gives 1, 2, 3…; "parte 2" gives parte 2, parte 3, parte 4… (see [ClipNumbering]).
+ */
+data class NumberLayer(
+    override val id: String,
+    val template: String = "1",
+    val font: TextFont = TextFont.BLACK,
+    val color: Int = 0xFFFFFFFF.toInt(),
+    val shape: TextShape = TextShape.CIRCLE,
+    val shapeColor: Int = 0x99000000.toInt(),
+    override val x: Float = 0.9f,
+    override val y: Float = 0.1f,
+    override val scale: Float = 1f,
+    override val opacity: Float = 1f,
+    override val rotation: Float = 0f,
+    val fx: TextFx = TextFx(),
+) : OverlayLayer {
+    override fun moved(x: Float, y: Float) = copy(x = LayerGeometry.clamp01(x), y = LayerGeometry.clamp01(y))
+    override fun scaled(scale: Float) = copy(scale = LayerGeometry.clampScale(scale))
+    override fun withOpacity(opacity: Float) = copy(opacity = LayerGeometry.clampOpacity(opacity))
+    override fun rotated(degrees: Float) = copy(rotation = LayerGeometry.normalizeDegrees(degrees))
+    fun withTheme(t: TextTheme) = copy(font = t.font, color = t.color, shape = t.shape, shapeColor = if (t.shape == TextShape.NONE) shapeColor else t.shapeColor, fx = t.fx)
+
+    /** The text drawn on clip [clipIndex] (1-based), as an ordinary text layer at the same spot. */
+    fun asTextFor(clipIndex: Int) = TextLayer(id, ClipNumbering.label(template, clipIndex), font, color, shape, shapeColor, x, y, scale, opacity, rotation, fx)
+}
+
+/**
+ * Finds the number in what the user typed and counts it up across the clips.
+ * The last number in the text is the one that counts ("Day 5 - part 1" -> part 1, part 2…).
+ * Leading zeros are kept ("01" -> 02 … 10). Text without a number gets one: "parte" -> "parte 1".
+ */
+object ClipNumbering {
+    private val lastNumber = Regex("\\d+(?!.*\\d)")
+
+    fun label(template: String, clipIndex: Int): String {
+        val t = template.trim()
+        val offset = (clipIndex - 1).coerceAtLeast(0).toLong()
+        if (t.isEmpty()) return (offset + 1).toString()
+        val m = lastNumber.find(t) ?: return "$t ${offset + 1}"
+        val start = m.value.toBigInteger()
+        val next = (start + offset.toBigInteger()).toString().padStart(m.value.length, '0')
+        return t.substring(0, m.range.first) + next + t.substring(m.range.last + 1)
+    }
+
+    /** First few labels, for the preview line under the text field ("parte 2 · parte 3 · parte 4 …"). */
+    fun preview(template: String, clips: Int, max: Int = 4): String {
+        val n = clips.coerceAtLeast(1)
+        val shown = (1..minOf(n, max)).joinToString(" · ") { label(template, it) }
+        return if (n > max) "$shown … ${label(template, n)}" else shown
+    }
+}
+
 /** A photo from the gallery or a transparent PNG logo (alpha is kept). [path] is an app-private copy. */
 data class ImageLayer(
     override val id: String,
@@ -106,11 +223,16 @@ data class ImageLayer(
     override val scale: Float = 1f,
     override val opacity: Float = 1f,
     override val rotation: Float = 0f,
+    /** Part of the image that is shown, as fractions of the full image (whole image by default). */
+    val crop: CropRect = CropRect.FULL,
 ) : OverlayLayer {
     override fun moved(x: Float, y: Float) = copy(x = LayerGeometry.clamp01(x), y = LayerGeometry.clamp01(y))
     override fun scaled(scale: Float) = copy(scale = LayerGeometry.clampScale(scale))
     override fun withOpacity(opacity: Float) = copy(opacity = LayerGeometry.clampOpacity(opacity))
     override fun rotated(degrees: Float) = copy(rotation = LayerGeometry.normalizeDegrees(degrees))
+
+    /** Width / height of what is shown after cropping. */
+    val shownAspect: Float get() = crop.aspectOf(aspect)
 }
 
 data class PixelRect(val left: Float, val top: Float, val width: Float, val height: Float) {
@@ -332,16 +454,25 @@ object LayerCodec {
             is TextLayer -> listOf("T", enc(l.id), enc(l.text), l.font.name, l.color.toString(), l.shape.name, l.shapeColor.toString(), f(l.x), f(l.y), f(l.scale))
             is EmojiLayer -> listOf("E", enc(l.id), enc(l.emoji), f(l.x), f(l.y), f(l.scale))
             is ImageLayer -> listOf("I", enc(l.id), enc(l.path), if (l.isLogo) "1" else "0", f(l.aspect), f(l.x), f(l.y), f(l.scale))
-        }.plus(listOf(f(l.opacity), f(l.rotation))).joinToString("|")
+            is NumberLayer -> listOf("N", enc(l.id), enc(l.template), l.font.name, l.color.toString(), l.shape.name, l.shapeColor.toString(), f(l.x), f(l.y), f(l.scale))
+        }.plus(listOf(f(l.opacity), f(l.rotation))).plus(
+            when (l) {
+                is TextLayer -> listOf(l.fx.encode())
+                is NumberLayer -> listOf(l.fx.encode())
+                is ImageLayer -> listOf(l.crop.encode())
+                else -> emptyList()
+            },
+        ).joinToString("|")
     }
 
     fun decode(s: String): List<OverlayLayer> = s.lines().filter { it.isNotBlank() }.mapNotNull { line ->
         val p = line.split('|')
         runCatching {
             when (p[0]) {
-                "T" -> TextLayer(dec(p[1]), dec(p[2]), TextFont.valueOf(p[3]), p[4].toInt(), TextShape.valueOf(p[5]), p[6].toInt(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), opt(p, 10, 1f), opt(p, 11, 0f))
+                "T" -> TextLayer(dec(p[1]), dec(p[2]), TextFont.valueOf(p[3]), p[4].toInt(), TextShape.valueOf(p[5]), p[6].toInt(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), opt(p, 10, 1f), opt(p, 11, 0f), TextFx.decode(p.getOrNull(12)))
                 "E" -> EmojiLayer(dec(p[1]), dec(p[2]), p[3].toFloat(), p[4].toFloat(), p[5].toFloat(), opt(p, 6, 1f), opt(p, 7, 0f))
-                "I" -> ImageLayer(dec(p[1]), dec(p[2]), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat(), opt(p, 8, 1f), opt(p, 9, 0f))
+                "I" -> ImageLayer(dec(p[1]), dec(p[2]), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat(), opt(p, 8, 1f), opt(p, 9, 0f), CropRect.decode(p.getOrNull(10)))
+                "N" -> NumberLayer(dec(p[1]), dec(p[2]), TextFont.valueOf(p[3]), p[4].toInt(), TextShape.valueOf(p[5]), p[6].toInt(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), opt(p, 10, 1f), opt(p, 11, 0f), TextFx.decode(p.getOrNull(12)))
                 else -> null
             }
         }.getOrNull()

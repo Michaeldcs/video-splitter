@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FlipToFront
 import androidx.compose.material.icons.filled.Tune
@@ -65,6 +66,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.TextStyle
@@ -91,6 +94,7 @@ import com.videosplitter.app.ui.components.iosClickable
 import com.videosplitter.app.ui.components.rememberExportPermissionGate
 import com.videosplitter.app.ui.components.rememberMultiVideoPicker
 import com.videosplitter.app.ui.theme.VsColors
+import com.videosplitter.core.ClipNumbering
 import com.videosplitter.core.EmojiLayer
 import com.videosplitter.core.Formatters
 import com.videosplitter.core.ImageLayer
@@ -98,7 +102,10 @@ import com.videosplitter.core.LayerGeometry
 import com.videosplitter.core.Resolution
 import com.videosplitter.core.ShapePaths
 import com.videosplitter.core.TextFont
+import com.videosplitter.core.NumberLayer
+import com.videosplitter.core.TextFx
 import com.videosplitter.core.TextLayer
+import com.videosplitter.core.TextTheme
 import com.videosplitter.core.TextShape
 import com.videosplitter.core.VideoEffect
 import kotlin.math.roundToInt
@@ -174,19 +181,27 @@ fun SplitScreen(
                 Text(state.splitInfo, color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
             }
 
-            // Legenda / Figurinha-Emoji / Efeitos / Ajustes (labels as in the mockup)
+            // Legenda / Figurinha-Emoji / Efeitos / Ajustes (labels as in the mockup) + Numerar
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                RoundToolButton("Legenda", state.tool == Tool.SUBTITLE, onClick = { vm.setTool(Tool.SUBTITLE) }) {
-                    Text("Aa", color = VsColors.Text, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                val b = 56.dp
+                RoundToolButton("Legenda", state.tool == Tool.SUBTITLE, size = b, onClick = { vm.setTool(Tool.SUBTITLE) }) {
+                    Text("Aa", color = VsColors.Text, fontSize = 22.sp, fontWeight = FontWeight.Medium)
                 }
-                RoundToolButton("Figurinha/Emoji", state.tool == Tool.EMOJI, onClick = { vm.setTool(Tool.EMOJI) }) {
-                    Text(state.layers.filterIsInstance<EmojiLayer>().lastOrNull()?.emoji ?: "😊", fontSize = 28.sp)
+                RoundToolButton("Figurinha/Emoji", state.tool == Tool.EMOJI, size = b, onClick = { vm.setTool(Tool.EMOJI) }) {
+                    Text(state.layers.filterIsInstance<EmojiLayer>().lastOrNull()?.emoji ?: "😊", fontSize = 25.sp)
                 }
-                RoundToolButton("Efeitos", state.tool == Tool.EFFECTS, onClick = { vm.setTool(Tool.EFFECTS) }) {
-                    Icon(Icons.Filled.AutoFixHigh, null, tint = VsColors.Text, modifier = Modifier.size(28.dp))
+                RoundToolButton("Efeitos", state.tool == Tool.EFFECTS, size = b, onClick = { vm.setTool(Tool.EFFECTS) }) {
+                    Icon(Icons.Filled.AutoFixHigh, null, tint = VsColors.Text, modifier = Modifier.size(26.dp))
                 }
-                RoundToolButton("Ajustes", state.tool == Tool.ADJUST, onClick = { vm.setTool(Tool.ADJUST) }) {
-                    Icon(Icons.Filled.Tune, null, tint = VsColors.Text, modifier = Modifier.size(28.dp))
+                RoundToolButton("Ajustes", state.tool == Tool.ADJUST, size = b, onClick = { vm.setTool(Tool.ADJUST) }) {
+                    Icon(Icons.Filled.Tune, null, tint = VsColors.Text, modifier = Modifier.size(26.dp))
+                }
+                RoundToolButton("Numerar", state.tool == Tool.NUMBER, size = b, onClick = { vm.setTool(Tool.NUMBER) }) {
+                    // "1 2 3" badge so it reads as numbering at a glance
+                    Text(
+                        "123", color = if (state.numberLayer != null) VsColors.Yellow else VsColors.Text,
+                        fontSize = 17.sp, fontWeight = FontWeight.Black,
+                    )
                 }
             }
 
@@ -203,6 +218,7 @@ fun SplitScreen(
                             Tool.EMOJI -> EmojiPanel(state, vm)
                             Tool.EFFECTS -> EffectsPanel(state, vm)
                             Tool.ADJUST -> AdjustPanel(state, vm)
+                            Tool.NUMBER -> NumberPanel(state, vm)
                         }
                     }
                 } else {
@@ -251,6 +267,7 @@ fun SplitScreen(
         }
     }
 
+    state.cropLayer?.let { layer -> CropDialog(layer, onDismiss = vm::closeCrop, onApply = { c -> vm.applyCrop(layer.id, c) }) }
     if (showOptions) SplitOptionsSheet(state, vm, controller) { showOptions = false }
     if (showCustom) CustomDurationDialog(state.durationSeconds, onDismiss = { showCustom = false }) { vm.setDurationPill(it); showCustom = false }
 }
@@ -297,11 +314,15 @@ private fun LayerEditorCard(state: SplitUiState, vm: SplitViewModel) {
         is TextLayer -> "Text"
         is EmojiLayer -> "Sticker"
         is ImageLayer -> if (l.isLogo) "Logo" else "Photo"
+        is NumberLayer -> "Number"
     }
     Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Edit $kind", color = VsColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Icon(Icons.Filled.ContentCopy, "Duplicate", tint = VsColors.Text, modifier = Modifier.size(24.dp).iosClickable { vm.duplicateSelectedLayer() })
+            if (l is ImageLayer) {
+                Icon(Icons.Filled.Crop, "Crop", tint = VsColors.Yellow, modifier = Modifier.padding(end = 16.dp).size(24.dp).iosClickable { vm.openCrop(l.id) })
+            }
+            if (l !is NumberLayer) Icon(Icons.Filled.ContentCopy, "Duplicate", tint = VsColors.Text, modifier = Modifier.size(24.dp).iosClickable { vm.duplicateSelectedLayer() })
             Icon(Icons.Filled.FlipToFront, "Bring to front", tint = VsColors.Text, modifier = Modifier.padding(start = 16.dp).size(24.dp).iosClickable { vm.bringToFront() })
             Icon(Icons.Filled.Delete, "Delete layer", tint = VsColors.Danger, modifier = Modifier.padding(start = 16.dp).size(24.dp).iosClickable { vm.deleteSelectedLayer() })
         }
@@ -339,6 +360,7 @@ private fun LayerChips(state: SplitUiState, vm: SplitViewModel) {
                 is TextLayer -> l.text.ifBlank { "Text" }.take(12)
                 is EmojiLayer -> l.emoji
                 is ImageLayer -> if (l.isLogo) "Logo" else "Photo"
+                is NumberLayer -> "# " + ClipNumbering.label(l.template, 1)
             }
             GlassPill(label, l.id == state.selectedLayerId) { vm.selectLayer(if (l.id == state.selectedLayerId) null else l.id) }
         }
@@ -372,39 +394,167 @@ private fun SubtitlePanel(state: SplitUiState, vm: SplitViewModel) {
                 },
             )
         }
-        Text("Font", color = VsColors.TextTertiary, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 6.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextFont.entries.forEach { f ->
-                val on = style.font == f
-                Text(
-                    f.label, fontFamily = composeFont(f), fontSize = 15.sp,
-                    color = if (on) VsColors.OnYellow else VsColors.Text,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) VsColors.Yellow else Color.White.copy(alpha = 0.07f))
-                        .iosClickable { vm.setFont(f) }.padding(horizontal = 14.dp, vertical = 7.dp),
-                )
+        TextLookControls(style, vm)
+    }
+}
+
+/**
+ * Number tool: one number layer for the whole video; every clip gets its own value.
+ * The user can type "1", "parte 2", "continuação 1"… and pick the same looks as text.
+ */
+@Composable
+private fun NumberPanel(state: SplitUiState, vm: SplitViewModel) {
+    val n = state.numberLayer
+    val clips = state.currentPlans.size
+    LaunchedEffect(n?.id) { if (n != null && state.selectedLayerId != n.id) vm.selectLayer(n.id) }
+    Column {
+        PanelTitle("Number all clips") {
+            if (n != null) Text("Remove", color = VsColors.Danger, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.iosClickable { vm.removeNumbering() })
+        }
+        if (n == null) {
+            YellowButton("NUMBER ALL CLIPS") { vm.numberAllClips() }
+            return@Column
+        }
+        Text("Number text", color = VsColors.TextTertiary, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicTextField(
+                value = n.template,
+                onValueChange = vm::setNumberTemplate,
+                singleLine = true,
+                cursorBrush = SolidColor(VsColors.Yellow),
+                textStyle = TextStyle(color = VsColors.Text, fontSize = 17.sp, fontFamily = composeFont(n.font)),
+                modifier = Modifier.weight(1f),
+                decorationBox = { inner ->
+                    if (n.template.isEmpty()) Text("1, parte 2, continuação 1…", color = VsColors.TextTertiary, fontSize = 17.sp)
+                    inner()
+                },
+            )
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("1", "01", "#1", "Part 1", "parte 1", "Clip 1").forEach { t ->
+                GlassPill(t, n.template == t) { vm.setNumberTemplate(t) }
             }
         }
-        Text("Shape", color = VsColors.TextTertiary, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 6.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextShape.entries.forEach { sh ->
-                val on = style.shape == sh
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.iosClickable { vm.setShape(sh) }) {
-                    Box(
-                        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-                            .background(if (on) VsColors.Yellow.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
-                            .border(if (on) 2.dp else 0.dp, if (on) VsColors.Yellow else Color.Transparent, RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) { ShapeIcon(sh, if (on) VsColors.Yellow else Color.White.copy(alpha = 0.85f)) }
-                    Text(sh.label, color = VsColors.TextTertiary, fontSize = 11.sp)
+        Text(
+            if (clips > 0) "$clips clips: ${ClipNumbering.preview(n.template, clips)}" else ClipNumbering.preview(n.template, 3),
+            color = VsColors.Yellow, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+        )
+        Text(
+            "The number in your text counts up on each clip. Drag it on the video to any corner.",
+            color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+        )
+        TextLookControls(n.asTextFor(1), vm)
+    }
+}
+
+private val outlineColors = listOf(0, 0xFF000000, 0xFFFFFFFF, 0xFFFFD60A, 0xFFFF2D95, 0xFF0A84FF).map { it.toInt() }
+private val glowColors = listOf(0, 0xFF00E5FF, 0xFFFF2D95, 0xFFFFD60A, 0xFF30D158, 0xFFBF5AF2, 0xFFFFFFFF).map { it.toInt() }
+private val gradientColors = listOf(0, 0xFFC98A00, 0xFFFF2A00, 0xFF8A5CFF, 0xFF0A84FF, 0xFF30D158, 0xFFFF375F).map { it.toInt() }
+
+/** Themes, fonts, shapes, effects and colours: shared by the text and number tools. */
+@Composable
+private fun TextLookControls(style: TextLayer, vm: SplitViewModel) {
+    SectionLabel("Themes")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextTheme.entries.forEach { t ->
+            val on = style.font == t.font && style.color == t.color && style.fx == t.fx && style.shape == t.shape
+            ThemeChip(t, on) { vm.applyTheme(t) }
+        }
+    }
+    SectionLabel("Font")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextFont.entries.forEach { f ->
+            val on = style.font == f
+            Text(
+                f.label, fontFamily = composeFont(f), fontSize = 15.sp,
+                color = if (on) VsColors.OnYellow else VsColors.Text,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) VsColors.Yellow else Color.White.copy(alpha = 0.07f))
+                    .iosClickable { vm.setFont(f) }.padding(horizontal = 14.dp, vertical = 7.dp),
+            )
+        }
+    }
+    SectionLabel("Effects")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val fx = style.fx
+        EffectChip("Outline", fx.outline) { vm.setFx { it.copy(outline = next(outlineColors, it.outline)) } }
+        EffectChip("Shadow", if (fx.shadow) 0xFF000000.toInt() else 0) { vm.setFx { it.copy(shadow = !it.shadow) } }
+        EffectChip("Glow", fx.glow) { vm.setFx { it.copy(glow = next(glowColors, it.glow)) } }
+        EffectChip("Gradient", fx.gradientTo) { vm.setFx { it.copy(gradientTo = next(gradientColors, it.gradientTo)) } }
+        EffectChip("ABC", if (fx.upper) 0xFFFFFFFF.toInt() else 0) { vm.setFx { it.copy(upper = !it.upper) } }
+        if (fx != TextFx()) GlassPill("Clear", false) { vm.setFx { TextFx() } }
+    }
+    Text("Tap an effect again to change its colour, or turn it off.", color = VsColors.TextTertiary, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+    SectionLabel("Shape")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextShape.entries.forEach { sh ->
+            val on = style.shape == sh
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.iosClickable { vm.setShape(sh) }) {
+                Box(
+                    Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                        .background(if (on) VsColors.Yellow.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
+                        .border(if (on) 2.dp else 0.dp, if (on) VsColors.Yellow else Color.Transparent, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) { ShapeIcon(sh, if (on) VsColors.Yellow else Color.White.copy(alpha = 0.85f)) }
+                Text(sh.label, color = VsColors.TextTertiary, fontSize = 11.sp)
+            }
+        }
+    }
+    SectionLabel("Text colour")
+    Swatches(textColors, style.color, vm::setTextColor)
+    if (style.shape != TextShape.NONE) {
+        SectionLabel("Shape colour")
+        Swatches(shapeColors, style.shapeColor, vm::setShapeColor)
+    }
+}
+
+private fun next(cycle: List<Int>, current: Int): Int = cycle[(cycle.indexOf(current).coerceAtLeast(0) + 1) % cycle.size]
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text, color = VsColors.TextTertiary, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 6.dp))
+}
+
+/** Effect toggle; the dot shows its colour (empty = off). */
+@Composable
+private fun EffectChip(label: String, color: Int, onClick: () -> Unit) {
+    val on = color != 0
+    Row(
+        Modifier.clip(RoundedCornerShape(50))
+            .background(if (on) VsColors.Yellow.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.07f))
+            .border(if (on) 1.5.dp else 0.dp, if (on) VsColors.Yellow else Color.Transparent, RoundedCornerShape(50))
+            .iosClickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(12.dp).clip(CircleShape)
+                .background(if (on) Color(color) else Color.Transparent)
+                .border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape),
+        )
+        Text(label, color = VsColors.Text, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+/** Theme preview chip: "Aa" drawn with the theme's font, colour, outline and glow. */
+@Composable
+private fun ThemeChip(t: TextTheme, selected: Boolean, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.iosClickable(onClick = onClick)) {
+        Box(
+            Modifier.size(width = 64.dp, height = 44.dp).clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF1B1E24))
+                .border(if (selected) 2.dp else 1.dp, if (selected) VsColors.Yellow else Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.matchParentSize()) {
+                drawIntoCanvas { c ->
+                    val preview = TextLayer("p", "Aa", t.font, t.color, t.shape, t.shapeColor, 0.5f, 0.5f, if (t.shape == TextShape.NONE) 3.4f else 2.4f, fx = t.fx)
+                    OverlayRenderer.drawLayer(c.nativeCanvas, size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1), preview)
                 }
             }
         }
-        Text("Text colour", color = VsColors.TextTertiary, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 6.dp))
-        Swatches(textColors, style.color, vm::setTextColor)
-        if (style.shape != TextShape.NONE) {
-            Text("Shape colour", color = VsColors.TextTertiary, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 6.dp))
-            Swatches(shapeColors, style.shapeColor, vm::setShapeColor)
-        }
+        Text(t.label, color = VsColors.TextTertiary, fontSize = 11.sp, maxLines = 1)
     }
 }
 
@@ -571,15 +721,21 @@ private fun SplitOptionsSheet(state: SplitUiState, vm: SplitViewModel, controlle
             Text("Resolution", color = VsColors.TextSecondary, fontSize = 14.sp)
             FlowPills(Resolution.entries.map { it.label }, Resolution.entries.indexOf(state.resolution)) { vm.setResolution(Resolution.entries[it]) }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().iosClickable {
+                    onDismiss()
+                    if (state.tool != Tool.NUMBER) vm.setTool(Tool.NUMBER)
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Clip number", color = VsColors.Text, fontSize = 16.sp)
-                    Text("Small number in a circle at the top of each clip (1, 2, 3…)", color = VsColors.TextTertiary, fontSize = 12.sp)
+                    Text("Clip numbers", color = VsColors.Text, fontSize = 16.sp)
+                    Text(
+                        if (state.numberLayer != null) "On: ${ClipNumbering.preview(state.numberLayer!!.template, 3)}… (edit in Numerar)" else "Number every clip (1, 2, 3… or \"parte 2\") with the Numerar tool",
+                        color = VsColors.TextTertiary, fontSize = 12.sp,
+                    )
                 }
-                Switch(
-                    checked = state.clipSequence, onCheckedChange = vm::setClipSequence,
-                    colors = SwitchDefaults.colors(checkedTrackColor = VsColors.Success, checkedThumbColor = Color.White),
-                )
+                Text("Numerar ›", color = VsColors.Yellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
             Text(state.splitInfo, color = VsColors.Yellow, fontSize = 14.sp)
         }

@@ -3,9 +3,12 @@ package com.videosplitter.app.engine
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
@@ -14,6 +17,7 @@ import com.videosplitter.core.ClipCounter
 import com.videosplitter.core.EmojiLayer
 import com.videosplitter.core.ImageLayer
 import com.videosplitter.core.LayerGeometry
+import com.videosplitter.core.NumberLayer
 import com.videosplitter.core.OverlayLayer
 import com.videosplitter.core.PixelRect
 import com.videosplitter.core.ShapePaths
@@ -38,15 +42,19 @@ object OverlayRenderer {
      */
     fun render(width: Int, height: Int, spec: OverlaySpec, base: Bitmap? = null): Bitmap {
         val bmp = base?.copy(Bitmap.Config.ARGB_8888, true) ?: renderLayers(width, height, spec)
-        spec.clipNumber?.let { drawCounter(Canvas(bmp), width, height, it) }
+        val canvas = Canvas(bmp)
+        // Number layers change from clip to clip ("parte 2", "parte 3"…), so they are drawn per clip.
+        val n = spec.clipNumber ?: 1
+        for (layer in spec.layers) if (layer is NumberLayer) runCatching { drawLayer(canvas, width, height, layer, clipNumber = n) }
+        if (spec.counterCircle) spec.clipNumber?.let { drawCounter(canvas, width, height, it) }
         return bmp
     }
 
-    /** Layers only, in list order (later layers on top). */
+    /** The layers that are the same on every clip, in list order (later layers on top). */
     fun renderLayers(width: Int, height: Int, spec: OverlaySpec): Bitmap {
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        for (layer in spec.layers) runCatching { drawLayer(canvas, width, height, layer) }
+        for (layer in spec.layers) if (layer !is NumberLayer) runCatching { drawLayer(canvas, width, height, layer) }
         return bmp
     }
 
@@ -59,7 +67,8 @@ object OverlayRenderer {
      * Draws one layer on [canvas] for a [w] x [h] frame starting at (0, 0). Used by the export
      * and, unchanged, by the live preview, so what you place is what you get.
      */
-    fun drawLayer(canvas: Canvas, w: Int, h: Int, layer: OverlayLayer, images: ImageSource? = null) {
+    fun drawLayer(canvas: Canvas, w: Int, h: Int, layer: OverlayLayer, images: ImageSource? = null, clipNumber: Int = 1) {
+        if (layer is NumberLayer) return drawLayer(canvas, w, h, layer.asTextFor(clipNumber), images)
         val r = bounds(w, h, layer)
         // Opacity applies to the whole layer (shape + text together), rotation turns it around its centre.
         val alpha = (layer.opacity.coerceIn(0f, 1f) * 255).roundToInt()
@@ -69,15 +78,17 @@ object OverlayRenderer {
             is TextLayer -> drawText(canvas, w, h, layer)
             is EmojiLayer -> drawEmoji(canvas, w, h, layer)
             is ImageLayer -> drawImage(canvas, w, h, layer, images)
+            is NumberLayer -> Unit // turned into a TextLayer above
         }
         canvas.restoreToCount(saved)
     }
 
     /** Where [layer] lands in a [w] x [h] frame (for hit-testing and the selection frame). */
-    fun bounds(w: Int, h: Int, layer: OverlayLayer): PixelRect = when (layer) {
+    fun bounds(w: Int, h: Int, layer: OverlayLayer, clipNumber: Int = 1): PixelRect = when (layer) {
         is TextLayer -> textGeometry(w, h, layer)?.rect ?: PixelRect(layer.x * w, layer.y * h, 0f, 0f)
+        is NumberLayer -> bounds(w, h, layer.asTextFor(clipNumber))
         is EmojiLayer -> emojiGeometry(w, h, layer).second
-        is ImageLayer -> LayerGeometry.imageSize(w, h, layer.aspect, layer.isLogo, layer.scale).let { (bw, bh) ->
+        is ImageLayer -> LayerGeometry.imageSize(w, h, layer.shownAspect, layer.isLogo, layer.scale).let { (bw, bh) ->
             LayerGeometry.place(bw, bh, w, h, layer.x, layer.y)
         }
     }
@@ -92,34 +103,49 @@ object OverlayRenderer {
         return Typeface.create(font.family, style)
     }
 
-    private class TextGeometry(val layout: StaticLayout, val maxTextW: Int, val textH: Float, val boxW: Float, val boxH: Float, val rect: PixelRect)
+    private class TextGeometry(val text: String, val size: Float, val maxTextW: Int, val textH: Float, val boxW: Float, val boxH: Float, val rect: PixelRect)
 
-    private fun textGeometry(w: Int, h: Int, l: TextLayer): TextGeometry? {
-        if (l.text.isBlank()) return null
-        val size = LayerGeometry.textSizePx(w, h, l.scale)
-        val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = l.color
-            textSize = size
-            typeface = typefaceFor(l.font)
-            // Without a shape, a soft shadow keeps the text readable on any background.
-            if (l.shape == TextShape.NONE) setShadowLayer(size * 0.15f, 0f, size * 0.05f, 0xCC000000.toInt())
-        }
-        val maxTextW = (w * 0.86f).roundToInt().coerceAtLeast(1)
-        val layout = StaticLayout.Builder.obtain(l.text, 0, l.text.length, p, maxTextW)
+    private fun basePaint(l: TextLayer, size: Float) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = l.color
+        textSize = size
+        typeface = typefaceFor(l.font)
+    }
+
+    private fun layoutOf(text: String, p: TextPaint, width: Int): StaticLayout =
+        StaticLayout.Builder.obtain(text, 0, text.length, p, width)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setMaxLines(4)
             .setIncludePad(false)
             .build()
+
+    private fun textGeometry(w: Int, h: Int, l: TextLayer): TextGeometry? {
+        val text = l.shownText
+        if (text.isBlank()) return null
+        val size = LayerGeometry.textSizePx(w, h, l.scale)
+        val maxTextW = (w * 0.86f).roundToInt().coerceAtLeast(1)
+        val layout = layoutOf(text, basePaint(l, size), maxTextW)
         var textW = 0f
         for (i in 0 until layout.lineCount) textW = max(textW, layout.getLineWidth(i))
+        // Room for the outline / glow around the letters.
+        val fxPad = when {
+            l.fx.glow != 0 -> size * 0.35f
+            l.fx.outline != 0 -> size * 0.12f
+            else -> 0f
+        }
         val textH = layout.height.toFloat()
-        val (boxW, boxH) = LayerGeometry.shapeBox(l.shape, textW, textH, size)
-        return TextGeometry(layout, maxTextW, textH, boxW, boxH, LayerGeometry.place(boxW, boxH, w, h, l.x, l.y))
+        val (boxW, boxH) = LayerGeometry.shapeBox(l.shape, textW + 2 * fxPad, textH + 2 * fxPad, size)
+        return TextGeometry(text, size, maxTextW, textH, boxW, boxH, LayerGeometry.place(boxW, boxH, w, h, l.x, l.y))
     }
 
+    /**
+     * Shape, then the text in passes: glow (coloured halo), outline (stroke), and the fill
+     * (solid or top-to-bottom gradient, with an optional drop shadow).
+     */
     private fun drawText(canvas: Canvas, w: Int, h: Int, l: TextLayer) {
         val g = textGeometry(w, h, l) ?: return
         val r = g.rect
+        val size = g.size
+        val fx = l.fx
         if (l.shape != TextShape.NONE) {
             val path = polygonPath(ShapePaths.outline(l.shape, g.boxW, g.boxH), r.left, r.top)
             canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = l.shapeColor; style = Paint.Style.FILL })
@@ -128,7 +154,34 @@ object OverlayRenderer {
         val bodyH = if (l.shape == TextShape.BUBBLE) g.boxH * 0.8f else g.boxH
         canvas.save()
         canvas.translate(r.left + (g.boxW - g.maxTextW) / 2f, r.top + (bodyH - g.textH) / 2f)
-        g.layout.draw(canvas)
+
+        if (fx.glow != 0) {
+            // Two soft passes make a stronger neon halo; shadow layers also work on the live preview.
+            for (radius in floatArrayOf(size * 0.35f, size * 0.15f)) {
+                val p = basePaint(l, size).apply { color = fx.glow; setShadowLayer(radius, 0f, 0f, fx.glow) }
+                layoutOf(g.text, p, g.maxTextW).draw(canvas)
+            }
+        }
+        if (fx.outline != 0) {
+            val p = basePaint(l, size).apply {
+                color = fx.outline
+                style = Paint.Style.STROKE
+                strokeWidth = size * 0.14f
+                strokeJoin = Paint.Join.ROUND
+                strokeMiter = 10f
+                if (fx.shadow) setShadowLayer(size * 0.12f, size * 0.05f, size * 0.07f, 0xAA000000.toInt())
+            }
+            layoutOf(g.text, p, g.maxTextW).draw(canvas)
+        }
+        val fill = basePaint(l, size).apply {
+            if (fx.gradientTo != 0) shader = LinearGradient(0f, 0f, 0f, g.textH, l.color, fx.gradientTo, Shader.TileMode.CLAMP)
+            when {
+                fx.shadow && fx.outline == 0 -> setShadowLayer(size * 0.12f, size * 0.05f, size * 0.07f, 0xAA000000.toInt())
+                // Plain text without shape or effects: a soft shadow keeps it readable on any background.
+                l.shape == TextShape.NONE && fx.outline == 0 && fx.glow == 0 -> setShadowLayer(size * 0.15f, 0f, size * 0.05f, 0xCC000000.toInt())
+            }
+        }
+        layoutOf(g.text, fill, g.maxTextW).draw(canvas)
         canvas.restore()
     }
 
@@ -144,12 +197,19 @@ object OverlayRenderer {
     }
 
     private fun drawImage(canvas: Canvas, w: Int, h: Int, l: ImageLayer, images: ImageSource?) {
-        val (bw, bh) = LayerGeometry.imageSize(w, h, l.aspect, l.isLogo, l.scale)
-        val reqW = ceil(bw).toInt().coerceAtLeast(1); val reqH = ceil(bh).toInt().coerceAtLeast(1)
+        val (bw, bh) = LayerGeometry.imageSize(w, h, l.shownAspect, l.isLogo, l.scale)
+        // Decode big enough that the cropped part still fills the box sharply.
+        val c = l.crop
+        val reqW = ceil(bw / c.width.coerceAtLeast(0.05f)).toInt().coerceAtLeast(1)
+        val reqH = ceil(bh / c.height.coerceAtLeast(0.05f)).toInt().coerceAtLeast(1)
         val bitmap = (if (images != null) images.load(l.path, reqW, reqH) else decodeScaled(l.path, reqW, reqH)) ?: return
         val r = LayerGeometry.place(bw, bh, w, h, l.x, l.y)
+        val src = Rect(
+            (c.left * bitmap.width).roundToInt(), (c.top * bitmap.height).roundToInt(),
+            (c.right * bitmap.width).roundToInt().coerceAtLeast(1), (c.bottom * bitmap.height).roundToInt().coerceAtLeast(1),
+        )
         // ARGB_8888 + filtered draw keeps the PNG's transparency and smooth edges.
-        canvas.drawBitmap(bitmap, null, RectF(r.left, r.top, r.right, r.bottom), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        canvas.drawBitmap(bitmap, src, RectF(r.left, r.top, r.right, r.bottom), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         if (images == null) bitmap.recycle()
     }
 

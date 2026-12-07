@@ -11,9 +11,12 @@ import com.videosplitter.app.media.OverlayImages
 import com.videosplitter.app.media.VideoInfo
 import com.videosplitter.app.media.VideoProbe
 import com.videosplitter.core.ClipPlan
+import com.videosplitter.core.CropMath
+import com.videosplitter.core.CropRect
 import com.videosplitter.core.EmojiLayer
 import com.videosplitter.core.ImageLayer
 import com.videosplitter.core.LayerCodec
+import com.videosplitter.core.NumberLayer
 import com.videosplitter.core.OverlayLayer
 import com.videosplitter.core.PlanException
 import com.videosplitter.core.QueueMath
@@ -22,7 +25,9 @@ import com.videosplitter.core.SplitMode
 import com.videosplitter.core.SplitPlanner
 import com.videosplitter.core.TextFont
 import com.videosplitter.core.TextLayer
+import com.videosplitter.core.TextFx
 import com.videosplitter.core.TextShape
+import com.videosplitter.core.TextTheme
 import com.videosplitter.core.UndoHistory
 import com.videosplitter.core.VideoEffect
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-enum class Tool { SUBTITLE, EMOJI, EFFECTS, ADJUST }
+enum class Tool { SUBTITLE, EMOJI, EFFECTS, ADJUST, NUMBER }
 
 data class SplitUiState(
     val videos: List<VideoInfo> = emptyList(),
@@ -57,6 +62,8 @@ data class SplitUiState(
     val importingImage: Boolean = false,
     /** Number of overlay actions that Undo can step back. */
     val undoSteps: Int = 0,
+    /** Photo/logo layer whose crop screen is open. */
+    val cropLayerId: String? = null,
     val effect: VideoEffect = VideoEffect.NONE,
     val brightness: Float = 0f,
     val contrast: Float = 0f,
@@ -69,6 +76,8 @@ data class SplitUiState(
     val current: VideoInfo? get() = videos.getOrNull(selected)
     val selectedLayer: OverlayLayer? get() = layers.firstOrNull { it.id == selectedLayerId }
     val selectedText: TextLayer? get() = selectedLayer as? TextLayer
+    val numberLayer: NumberLayer? get() = layers.firstOrNull { it is NumberLayer } as? NumberLayer
+    val cropLayer: ImageLayer? get() = layers.firstOrNull { it.id == cropLayerId } as? ImageLayer
 
     fun selectionFor(v: VideoInfo): PerVideoSelection =
         selections[v.uri.toString()] ?: PerVideoSelection(rangeStartUs = 0, rangeEndUs = v.durationUs)
@@ -148,7 +157,12 @@ class SplitViewModel : ViewModel() {
 
     fun select(index: Int) = _state.update { it.copy(selected = index) }
     /** Tap a tool: opens its panel; tap the same tool again: closes it. */
-    fun setTool(tool: Tool) = _state.update { it.copy(tool = if (it.tool == tool) null else tool) }
+    fun setTool(tool: Tool) {
+        val opening = _state.value.tool != tool
+        _state.update { it.copy(tool = if (opening) tool else null) }
+        // "Numerar": tapping it numbers all clips right away (and selects the number to edit it).
+        if (opening && tool == Tool.NUMBER) numberAllClips()
+    }
 
     fun setDurationPill(seconds: Double) = _state.update { it.copy(mode = ModeType.DURATION, durationSeconds = seconds) }
     fun setMode(mode: ModeType) = _state.update { it.copy(mode = mode) }
@@ -229,7 +243,17 @@ class SplitViewModel : ViewModel() {
         addLayer(st.copy(id = newId(), text = "Your text", y = (0.82f - 0.12f * (count % 5)).coerceAtLeast(0.2f)))
     }
 
+    /** Style change for the selected text, or the selected number (same look options). */
     private fun styleText(transform: (TextLayer) -> TextLayer) {
+        val sel = _state.value.selectedLayer
+        if (sel is NumberLayer) {
+            updateLayer(sel.id) { n ->
+                n as NumberLayer
+                val t = transform(n.asTextFor(1))
+                n.copy(font = t.font, color = t.color, shape = t.shape, shapeColor = t.shapeColor, fx = t.fx)
+            }
+            return
+        }
         _state.update { it.copy(textStyle = transform(it.textStyle)) }
         updateLayer(_state.value.selectedText?.id) { transform(it as TextLayer) }
     }
@@ -238,6 +262,37 @@ class SplitViewModel : ViewModel() {
     fun setShape(sh: TextShape) = styleText { it.copy(shape = sh) }
     fun setTextColor(c: Int) = styleText { it.copy(color = c) }
     fun setShapeColor(c: Int) = styleText { it.copy(shapeColor = c) }
+    fun setFx(transform: (TextFx) -> TextFx) = styleText { it.copy(fx = transform(it.fx)) }
+    fun applyTheme(t: TextTheme) = styleText { it.withTheme(t) }
+
+    // ---------------------------------------------------------------- numbering
+
+    /** Adds the clip number (one per video, shown on every clip with its own number) and selects it. */
+    fun numberAllClips() {
+        val existing = _state.value.numberLayer
+        if (existing != null) { selectLayer(existing.id); return }
+        addLayer(NumberLayer(newId()))
+    }
+
+    /** "1" -> 1, 2, 3…; "parte 2" -> parte 2, parte 3… (the number in the text counts up). */
+    fun setNumberTemplate(text: String) {
+        val n = _state.value.numberLayer ?: return
+        updateLayer(n.id, key = "number:${n.id}") { (it as NumberLayer).copy(template = text.take(40)) }
+    }
+
+    fun removeNumbering() = mutate { s ->
+        s.copy(layers = s.layers.filterNot { it is NumberLayer }, selectedLayerId = s.selectedLayerId?.takeIf { id -> s.layers.none { it.id == id && it is NumberLayer } })
+    }
+
+    // ---------------------------------------------------------------- crop
+
+    fun openCrop(id: String) = _state.update { it.copy(cropLayerId = id) }
+    fun closeCrop() = _state.update { it.copy(cropLayerId = null) }
+
+    fun applyCrop(id: String, crop: CropRect) {
+        updateLayer(id) { (it as? ImageLayer)?.copy(crop = CropMath.sanitize(crop)) ?: it }
+        closeCrop()
+    }
 
     fun addEmoji(e: String) {
         val n = _state.value.layers.count { it is EmojiLayer }
@@ -250,7 +305,11 @@ class SplitViewModel : ViewModel() {
         viewModelScope.launch {
             val imported = OverlayImages.import(AppGraph.appContext, uri, isLogo)
             _state.update { it.copy(importingImage = false, error = if (imported == null) "That image could not be opened." else it.error) }
-            if (imported != null) addLayer(ImageLayer(newId(), imported.path, isLogo, imported.aspect))
+            if (imported != null) {
+                val layer = ImageLayer(newId(), imported.path, isLogo, imported.aspect)
+                addLayer(layer)
+                openCrop(layer.id) // crop before placing (Done keeps the whole image)
+            }
         }
     }
 
@@ -286,6 +345,7 @@ class SplitViewModel : ViewModel() {
             is TextLayer -> l.copy(id = id)
             is EmojiLayer -> l.copy(id = id)
             is ImageLayer -> l.copy(id = id)
+            is NumberLayer -> return // one number per video
         }.moved(l.x + 0.05f, l.y + 0.05f)
         addLayer(copy)
     }
