@@ -20,6 +20,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.videosplitter.app.AppGraph
+import kotlinx.coroutines.launch
 import com.videosplitter.app.ui.audio.ExtractAudioScreen
 import com.videosplitter.app.ui.components.GlassBackground
 import com.videosplitter.app.ui.folders.ExportFoldersScreen
@@ -125,8 +126,8 @@ fun VideoSplitterRoot(showSplash: Boolean) {
             // Home zooms in while the splash logo zooms out (starts a little before it ends).
             kotlinx.coroutines.delay(950)
             kotlinx.coroutines.coroutineScope {
-                kotlinx.coroutines.launch { homeScale.animateTo(1f, tween(560, easing = IosTransitions.IosEase)) }
-                kotlinx.coroutines.launch { homeAlpha.animateTo(1f, tween(460)) }
+                launch { homeScale.animateTo(1f, tween(560, easing = IosTransitions.IosEase)) }
+                launch { homeAlpha.animateTo(1f, tween(460)) }
             }
         }
     }
