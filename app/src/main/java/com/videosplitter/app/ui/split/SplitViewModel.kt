@@ -1,0 +1,291 @@
+package com.videosplitter.app.ui.split
+
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.videosplitter.app.AppGraph
+import com.videosplitter.app.data.ModeType
+import com.videosplitter.app.data.PerVideoSelection
+import com.videosplitter.app.data.SplitSettings
+import com.videosplitter.app.media.OverlayImages
+import com.videosplitter.app.media.VideoInfo
+import com.videosplitter.app.media.VideoProbe
+import com.videosplitter.core.ClipPlan
+import com.videosplitter.core.EmojiLayer
+import com.videosplitter.core.ImageLayer
+import com.videosplitter.core.LayerCodec
+import com.videosplitter.core.OverlayLayer
+import com.videosplitter.core.PlanException
+import com.videosplitter.core.QueueMath
+import com.videosplitter.core.Resolution
+import com.videosplitter.core.SplitMode
+import com.videosplitter.core.SplitPlanner
+import com.videosplitter.core.TextFont
+import com.videosplitter.core.TextLayer
+import com.videosplitter.core.TextShape
+import com.videosplitter.core.VideoEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+enum class Tool { SUBTITLE, EMOJI, EFFECTS, ADJUST }
+
+data class SplitUiState(
+    val videos: List<VideoInfo> = emptyList(),
+    val loading: Boolean = false,
+    val selected: Int = 0,
+    val mode: ModeType = ModeType.DURATION,
+    /** Seconds per clip for the Duration mode (pills 15 / 30 / 60 / Custom). */
+    val durationSeconds: Double = 30.0,
+    val whatsAppSeconds: Int = 60,
+    val quantity: Int = 5,
+    val fileSizeMb: Int = 16,
+    val twoClips: Boolean = true,
+    val selections: Map<String, PerVideoSelection> = emptyMap(),
+    val resolution: Resolution = Resolution.ORIGINAL,
+    val clipSequence: Boolean = false,
+    /** Text / emoji / photo / logo layers, bottom to top. Same layers on every clip. */
+    val layers: List<OverlayLayer> = emptyList(),
+    val selectedLayerId: String? = null,
+    /** Style used for the next new text layer (last font/shape/colours picked). */
+    val textStyle: TextLayer = TextLayer(id = "", text = ""),
+    val importingImage: Boolean = false,
+    val effect: VideoEffect = VideoEffect.NONE,
+    val brightness: Float = 0f,
+    val contrast: Float = 0f,
+    val saturation: Float = 0f,
+    val tool: Tool = Tool.SUBTITLE,
+    val exporting: Boolean = false,
+    val error: String? = null,
+) {
+    val current: VideoInfo? get() = videos.getOrNull(selected)
+    val selectedLayer: OverlayLayer? get() = layers.firstOrNull { it.id == selectedLayerId }
+    val selectedText: TextLayer? get() = selectedLayer as? TextLayer
+
+    fun selectionFor(v: VideoInfo): PerVideoSelection =
+        selections[v.uri.toString()] ?: PerVideoSelection(rangeStartUs = 0, rangeEndUs = v.durationUs)
+
+    fun modeFor(v: VideoInfo): SplitMode {
+        val sel = selectionFor(v)
+        return when (mode) {
+            ModeType.DURATION -> SplitMode.Duration(durationSeconds)
+            ModeType.WHATSAPP -> SplitMode.WhatsApp(whatsAppSeconds)
+            ModeType.QUANTITY -> SplitMode.Quantity(quantity)
+            ModeType.FILE_SIZE -> SplitMode.FileSize(fileSizeMb * 1_000_000L)
+            ModeType.CUSTOM_POINTS -> SplitMode.CustomPoints(sel.customPointsUs)
+            ModeType.TRIM -> SplitMode.Trim(sel.rangeStartUs, sel.rangeEndUs)
+            ModeType.CUT_CENTER -> SplitMode.CutCenter(sel.rangeStartUs, sel.rangeEndUs, twoClips)
+        }
+    }
+
+    fun plansFor(v: VideoInfo): List<ClipPlan> =
+        try { SplitPlanner.plan(v.durationUs, modeFor(v), v.sizeBytes) } catch (e: PlanException) { emptyList() } catch (e: IllegalArgumentException) { emptyList() }
+
+    val currentPlans: List<ClipPlan> get() = current?.let { plansFor(it) } ?: emptyList()
+    val totalClips: Int get() = videos.sumOf { plansFor(it).size }
+    val batchSummary: String get() = QueueMath.batchSummary(videos.size, totalClips)
+    val splitInfo: String get() = QueueMath.splitInfo(currentPlans)
+
+    /** Re-encoding is needed for a new size or anything drawn on the video. */
+    val needsReencode: Boolean
+        get() = resolution != Resolution.ORIGINAL || layers.isNotEmpty() || clipSequence ||
+            effect != VideoEffect.NONE || brightness != 0f || contrast != 0f || saturation != 0f
+
+    val modeLabel: String
+        get() = when (mode) {
+            ModeType.DURATION -> "Duration"
+            ModeType.WHATSAPP -> "WhatsApp ${whatsAppSeconds}s"
+            ModeType.QUANTITY -> "$quantity clips"
+            ModeType.FILE_SIZE -> "≤ $fileSizeMb MB"
+            ModeType.CUSTOM_POINTS -> "Custom Split"
+            ModeType.TRIM -> "Trim"
+            ModeType.CUT_CENTER -> "Custom Cut"
+        }
+
+    val usesRangeHandles: Boolean get() = mode == ModeType.TRIM || mode == ModeType.CUT_CENTER
+}
+
+class SplitViewModel : ViewModel() {
+    private val _state = MutableStateFlow(SplitUiState(resolution = Resolution.fromLabel(AppGraph.prefs.defaultResolution.value)))
+    val state: StateFlow<SplitUiState> = _state
+
+    init {
+        val pending = AppGraph.pendingSelection.value
+        AppGraph.pendingSelection.value = emptyList()
+        if (pending.isNotEmpty()) addVideos(pending)
+    }
+
+    fun addVideos(uris: List<Uri>) {
+        val known = _state.value.videos.map { it.uri }.toSet()
+        val fresh = uris.filter { it !in known }
+        if (fresh.isEmpty()) return
+        _state.update { it.copy(loading = true) }
+        viewModelScope.launch {
+            val infos = withContext(Dispatchers.IO) { fresh.map { VideoProbe.probe(AppGraph.appContext, it) } }
+                .filter { it.durationUs > 0 }
+            _state.update { s ->
+                s.copy(
+                    videos = s.videos + infos,
+                    loading = false,
+                    error = if (infos.size < fresh.size) "Some files could not be read as video." else null,
+                )
+            }
+        }
+    }
+
+    fun removeVideo(index: Int) = _state.update { s ->
+        val list = s.videos.toMutableList().also { if (index in it.indices) it.removeAt(index) }
+        s.copy(videos = list, selected = s.selected.coerceIn(0, (list.size - 1).coerceAtLeast(0)))
+    }
+
+    fun select(index: Int) = _state.update { it.copy(selected = index) }
+    fun setTool(tool: Tool) = _state.update { it.copy(tool = tool) }
+
+    fun setDurationPill(seconds: Double) = _state.update { it.copy(mode = ModeType.DURATION, durationSeconds = seconds) }
+    fun setMode(mode: ModeType) = _state.update { it.copy(mode = mode) }
+    fun setWhatsApp(seconds: Int) = _state.update { it.copy(mode = ModeType.WHATSAPP, whatsAppSeconds = seconds) }
+    fun setQuantity(n: Int) = _state.update { it.copy(quantity = n.coerceIn(1, 999)) }
+    fun setFileSize(mb: Int) = _state.update { it.copy(fileSizeMb = mb.coerceIn(1, 4000)) }
+    fun setTwoClips(v: Boolean) = _state.update { it.copy(twoClips = v) }
+    fun setResolution(r: Resolution) = _state.update { it.copy(resolution = r) }
+    fun setClipSequence(v: Boolean) = _state.update { it.copy(clipSequence = v) }
+
+    // ---------------------------------------------------------------- layers
+
+    private fun newId() = UUID.randomUUID().toString().take(8)
+
+    private fun addLayer(layer: OverlayLayer) = _state.update { it.copy(layers = it.layers + layer, selectedLayerId = layer.id) }
+
+    private fun updateLayer(id: String?, transform: (OverlayLayer) -> OverlayLayer) = _state.update { s ->
+        if (id == null) s else s.copy(layers = s.layers.map { if (it.id == id) transform(it) else it })
+    }
+
+    fun selectLayer(id: String?) = _state.update { it.copy(selectedLayerId = id) }
+
+    /** Adds a text layer with the current style, or edits the selected one. */
+    fun setText(text: String) {
+        val t = text.take(140)
+        val sel = _state.value.selectedText
+        if (sel != null) updateLayer(sel.id) { (it as TextLayer).copy(text = t) }
+        else if (t.isNotEmpty()) addLayer(_state.value.textStyle.copy(id = newId(), text = t))
+    }
+
+    fun addTextLayer() {
+        val st = _state.value.textStyle
+        // New texts appear a little above the previous one so they don't stack exactly.
+        val count = _state.value.layers.count { it is TextLayer }
+        addLayer(st.copy(id = newId(), text = "Your text", y = (0.82f - 0.12f * (count % 5)).coerceAtLeast(0.2f)))
+    }
+
+    private fun styleText(transform: (TextLayer) -> TextLayer) {
+        _state.update { it.copy(textStyle = transform(it.textStyle)) }
+        updateLayer(_state.value.selectedText?.id) { transform(it as TextLayer) }
+    }
+
+    fun setFont(f: TextFont) = styleText { it.copy(font = f) }
+    fun setShape(sh: TextShape) = styleText { it.copy(shape = sh) }
+    fun setTextColor(c: Int) = styleText { it.copy(color = c) }
+    fun setShapeColor(c: Int) = styleText { it.copy(shapeColor = c) }
+
+    fun addEmoji(e: String) {
+        val n = _state.value.layers.count { it is EmojiLayer }
+        addLayer(EmojiLayer(newId(), e, x = (0.85f - 0.14f * (n % 5)).coerceAtLeast(0.15f), y = 0.18f))
+    }
+
+    /** Imports a photo or transparent PNG logo from the gallery as a new layer. */
+    fun addImage(uri: Uri, isLogo: Boolean) {
+        _state.update { it.copy(importingImage = true) }
+        viewModelScope.launch {
+            val imported = OverlayImages.import(AppGraph.appContext, uri, isLogo)
+            _state.update { it.copy(importingImage = false, error = if (imported == null) "That image could not be opened." else it.error) }
+            if (imported != null) addLayer(ImageLayer(newId(), imported.path, isLogo, imported.aspect))
+        }
+    }
+
+    /** Drag / pinch from the preview: [dx], [dy] are fractions of the frame. */
+    fun transformLayer(id: String, dx: Float, dy: Float, zoom: Float) = updateLayer(id) { l ->
+        l.moved(l.x + dx, l.y + dy).let { if (zoom != 1f) it.scaled(it.scale * zoom) else it }
+    }
+
+    fun setLayerScale(scale: Float) = updateLayer(_state.value.selectedLayerId) { it.scaled(scale) }
+
+    fun deleteSelectedLayer() = _state.update { s ->
+        s.copy(layers = s.layers.filterNot { it.id == s.selectedLayerId }, selectedLayerId = null)
+    }
+
+    /** Moves the selected layer to the top of the stack. */
+    fun bringToFront() = _state.update { s ->
+        val l = s.selectedLayer ?: return@update s
+        s.copy(layers = s.layers.filterNot { it.id == l.id } + l)
+    }
+
+    fun setEffect(e: VideoEffect) = _state.update { it.copy(effect = e) }
+    fun setAdjustments(b: Float? = null, c: Float? = null, s: Float? = null) = _state.update {
+        it.copy(brightness = b ?: it.brightness, contrast = c ?: it.contrast, saturation = s ?: it.saturation)
+    }
+    fun resetAdjustments() = _state.update { it.copy(brightness = 0f, contrast = 0f, saturation = 0f) }
+
+    private fun updateSelection(transform: (VideoInfo, PerVideoSelection) -> PerVideoSelection) = _state.update { s ->
+        val v = s.current ?: return@update s
+        s.copy(selections = s.selections + (v.uri.toString() to transform(v, s.selectionFor(v))))
+    }
+
+    /** "Add Split Point" at the playhead (Custom Split). */
+    fun addSplitPoint(timeUs: Long) = updateSelection { v, sel ->
+        if (timeUs <= 0 || timeUs >= v.durationUs) sel
+        else sel.copy(customPointsUs = (sel.customPointsUs + timeUs).distinct().sorted())
+    }
+
+    fun removeSplitPointNear(timeUs: Long, toleranceUs: Long) = updateSelection { _, sel ->
+        val nearest = sel.customPointsUs.minByOrNull { kotlin.math.abs(it - timeUs) }
+        if (nearest != null && kotlin.math.abs(nearest - timeUs) <= toleranceUs) sel.copy(customPointsUs = sel.customPointsUs - nearest) else sel
+    }
+
+    fun clearSplitPoints() = updateSelection { _, sel -> sel.copy(customPointsUs = emptyList()) }
+
+    fun setRange(startUs: Long, endUs: Long) = updateSelection { v, sel ->
+        val s = startUs.coerceIn(0, v.durationUs)
+        val e = endUs.coerceIn(0, v.durationUs)
+        sel.copy(rangeStartUs = minOf(s, e), rangeEndUs = maxOf(s, e))
+    }
+
+    fun clearError() = _state.update { it.copy(error = null) }
+
+    fun export(onDone: () -> Unit) {
+        val s = _state.value
+        if (s.videos.isEmpty() || s.exporting) return
+        val empty = s.videos.filter { s.plansFor(it).isEmpty() }
+        if (empty.isNotEmpty()) {
+            _state.update { it.copy(error = "Check the split settings: ${empty.first().displayName} would give no clips.") }
+            return
+        }
+        _state.update { it.copy(exporting = true) }
+        viewModelScope.launch {
+            val settings = SplitSettings(
+                modeType = s.mode,
+                modeValue = when (s.mode) {
+                    ModeType.DURATION -> s.durationSeconds
+                    ModeType.WHATSAPP -> s.whatsAppSeconds.toDouble()
+                    ModeType.QUANTITY -> s.quantity.toDouble()
+                    ModeType.FILE_SIZE -> s.fileSizeMb * 1_000_000.0
+                    else -> 0.0
+                },
+                resolution = s.resolution.label,
+                clipSequence = s.clipSequence,
+                layers = LayerCodec.encode(s.layers.filterNot { it is TextLayer && it.text.isBlank() }),
+                effect = s.effect.name,
+                brightness = s.brightness,
+                contrast = s.contrast,
+                saturation = s.saturation,
+                twoClips = s.twoClips,
+            )
+            AppGraph.repository.enqueueSplit(s.videos, settings, s.selections)
+            _state.update { it.copy(exporting = false) }
+            onDone()
+        }
+    }
+}

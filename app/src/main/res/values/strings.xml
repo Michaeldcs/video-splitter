@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Video Splitter</string>
+    <string name="channel_progress">Export progress</string>
+    <string name="channel_progress_desc">Shows clips left while videos are split in the background</string>
+    <string name="channel_done">Export finished</string>
+    <string name="channel_done_desc">Tells you when a video has been split</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_open">Open</string>
+</resources>

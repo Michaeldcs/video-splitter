@@ -1,0 +1,542 @@
+package com.videosplitter.app.ui.split
+
+import android.net.Uri
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.annotation.OptIn
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Effect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Brightness
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.RgbMatrix
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.videosplitter.app.engine.OverlayRenderer
+import com.videosplitter.app.media.VideoInfo
+import com.videosplitter.app.ui.components.VideoFrame
+import com.videosplitter.app.ui.components.glass
+import com.videosplitter.app.ui.components.iosClickable
+import com.videosplitter.app.ui.theme.VsColors
+import com.videosplitter.core.ClipPlan
+import com.videosplitter.core.ColorMatrices
+import com.videosplitter.core.Formatters
+import com.videosplitter.core.VideoEffect
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** Shared player controller so the timeline can seek the preview. */
+class PreviewController {
+    var player: ExoPlayer? = null
+    var positionUs by mutableLongStateOf(0L)
+    var playing by mutableStateOf(false)
+    fun seekTo(us: Long) { player?.seekTo(us / 1000); positionUs = us }
+    fun toggle() { player?.let { if (it.isPlaying) it.pause() else it.play() } }
+}
+
+/**
+ * Video preview (Media3 ExoPlayer) with the text / emoji / photo / logo layers and the clip-number
+ * circle drawn live on top (draggable and pinch-to-resize), the colour look applied through ExoPlayer video effects, a centre pause button and
+ * a bottom scrubber, as in the Split mockup.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun VideoPreview(
+    state: SplitUiState,
+    controller: PreviewController,
+    modifier: Modifier = Modifier,
+    onSelectLayer: (String?) -> Unit = {},
+    onTransformLayer: (id: String, dx: Float, dy: Float, zoom: Float) -> Unit = { _, _, _, _ -> },
+) {
+    val context = LocalContext.current
+    val video = state.current
+    val player = remember {
+        ExoPlayer.Builder(context).build().apply { repeatMode = Player.REPEAT_MODE_ONE }
+    }
+    DisposableEffect(Unit) {
+        controller.player = player
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) { controller.playing = isPlaying }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener); player.release(); controller.player = null }
+    }
+    LaunchedEffect(video?.uri) {
+        if (video != null) {
+            player.setMediaItem(MediaItem.fromUri(video.uri))
+            player.prepare()
+            player.playWhenReady = false
+            controller.positionUs = 0
+        }
+    }
+    // Live colour preview with the same Media3 effects the export uses.
+    LaunchedEffect(state.effect, state.brightness, state.contrast, state.saturation) {
+        val effects = ArrayList<Effect>()
+        if (state.effect != VideoEffect.NONE) {
+            val m = ColorMatrices.forEffect(state.effect)
+            effects += RgbMatrix { _, _ -> m }
+        }
+        if (state.brightness != 0f) effects += Brightness(state.brightness)
+        if (state.contrast != 0f) effects += Contrast(state.contrast)
+        if (state.saturation != 0f) effects += HslAdjustment.Builder().adjustSaturation(state.saturation).build()
+        runCatching { player.setVideoEffects(effects) }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            controller.positionUs = player.currentPosition * 1000
+            delay(200)
+        }
+    }
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 10f)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.Black),
+    ) {
+        if (video == null) {
+            Text("Add a video to start", color = VsColors.TextSecondary, modifier = Modifier.align(Alignment.Center))
+        } else {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                        this.player = player
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            LayerOverlay(state, onSelectLayer, onTransformLayer)
+            // While a layer is selected the controls step aside so every spot of the frame can be dragged.
+            val editing = state.selectedLayerId != null
+            if (editing) {
+                Text(
+                    "Done", color = VsColors.OnYellow, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(50))
+                        .background(VsColors.Yellow).iosClickable { onSelectLayer(null) }.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+            if (!editing) {
+                // centre play / pause
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(64.dp)
+                        .iosClickable(pressedScale = 0.88f) { controller.toggle() }
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(if (controller.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(38.dp))
+                }
+                // bottom scrubber
+                Row(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        if (controller.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = Color.White,
+                        modifier = Modifier.size(22.dp).iosClickable { controller.toggle() },
+                    )
+                    var dragging by remember { mutableStateOf(false) }
+                    var dragValue by remember { mutableFloatStateOf(0f) }
+                    val dur = video.durationUs.coerceAtLeast(1)
+                    Slider(
+                        value = if (dragging) dragValue else (controller.positionUs.toFloat() / dur).coerceIn(0f, 1f),
+                        onValueChange = { dragging = true; dragValue = it },
+                        onValueChangeFinished = { controller.seekTo((dragValue * dur).toLong()); dragging = false },
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    )
+                    Text(
+                        "${Formatters.clock(controller.positionUs)} · ${Formatters.clock(video.durationUs)}",
+                        color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Live, draggable preview of what will be burnt into the clips. The layers are drawn by the same
+ * [OverlayRenderer] code as the export, on a frame with the video's own aspect ratio, so positions
+ * and sizes match the exported clips exactly.
+ */
+@Composable
+private fun LayerOverlay(
+    state: SplitUiState,
+    onSelect: (String?) -> Unit,
+    onTransform: (String, Float, Float, Float) -> Unit,
+) {
+    val v = state.current ?: return
+    val dispW = if (v.rotation % 180 == 0) v.width else v.height
+    val dispH = if (v.rotation % 180 == 0) v.height else v.width
+    val aspect = if (dispW > 0 && dispH > 0) dispW.toFloat() / dispH else 16f / 9f
+    val images = remember { PreviewImages() }
+    val layers by rememberUpdatedState(state.layers)
+    val select by rememberUpdatedState(onSelect)
+    val transform by rememberUpdatedState(onTransform)
+    val density = LocalDensity.current
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val boxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val boxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val fw = if (boxW / boxH > aspect) boxH * aspect else boxW
+        val fh = if (boxW / boxH > aspect) boxH else boxW / aspect
+        val left = (boxW - fw) / 2f
+        val top = (boxH - fh) / 2f
+        val frameW = fw.roundToInt().coerceAtLeast(1)
+        val frameH = fh.roundToInt().coerceAtLeast(1)
+        val slop = with(density) { 10.dp.toPx() }
+        val selectedId = state.selectedLayerId
+        val counter = state.clipSequence
+
+        Canvas(
+            Modifier.fillMaxSize().pointerInput(frameW, frameH) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val p = down.position - Offset(left, top)
+                    val hit = layers.lastOrNull { l ->
+                        val r = OverlayRenderer.bounds(frameW, frameH, l)
+                        p.x >= r.left - slop && p.x <= r.right + slop && p.y >= r.top - slop && p.y <= r.bottom + slop
+                    }
+                    if (hit == null) {
+                        if (waitForUpOrCancellation() != null) select(null)
+                        return@awaitEachGesture
+                    }
+                    down.consume()
+                    select(hit.id)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.changes.none { it.pressed }) break
+                        val pan = event.calculatePan()
+                        val zoom = event.calculateZoom()
+                        if (pan != Offset.Zero || zoom != 1f) transform(hit.id, pan.x / frameW, pan.y / frameH, zoom)
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            },
+        ) {
+            drawIntoCanvas { c ->
+                val nc = c.nativeCanvas
+                nc.save()
+                nc.translate(left, top)
+                nc.clipRect(0f, 0f, fw, fh)
+                state.layers.forEach { runCatching { OverlayRenderer.drawLayer(nc, frameW, frameH, it, images) } }
+                if (counter) OverlayRenderer.drawCounter(nc, frameW, frameH, 1)
+                nc.restore()
+            }
+            state.layers.firstOrNull { it.id == selectedId }?.let { l ->
+                val r = OverlayRenderer.bounds(frameW, frameH, l)
+                drawRoundRect(
+                    color = VsColors.Yellow,
+                    topLeft = Offset(left + r.left - 4f, top + r.top - 4f),
+                    size = androidx.compose.ui.geometry.Size(r.width + 8f, r.height + 8f),
+                    cornerRadius = CornerRadius(10f, 10f),
+                    style = Stroke(width = 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))),
+                )
+            }
+        }
+    }
+}
+
+/** Photo/logo bitmaps for the preview, decoded once (≤ 1024 px) and kept while the screen lives. */
+private class PreviewImages : OverlayRenderer.ImageSource {
+    private val cache = HashMap<String, android.graphics.Bitmap?>()
+    override fun load(path: String, reqW: Int, reqH: Int): android.graphics.Bitmap? =
+        cache.getOrPut(path) { OverlayRenderer.decodeScaled(path, 1024, 1024) }
+}
+
+/** Row of batch videos: "Video 1 • 1h" with duration badge, selected one framed in yellow, then "+ Add Video". */
+@Composable
+fun VideoStrip(
+    videos: List<VideoInfo>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onAdd: () -> Unit,
+) {
+    LazyRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+        itemsIndexed(videos, key = { _, v -> v.uri.toString() }) { i, v ->
+            val isSel = i == selected
+            Column {
+                Text(
+                    "Video ${i + 1} • ${Formatters.compact(v.durationUs)}",
+                    color = if (isSel) VsColors.Yellow else VsColors.TextSecondary, fontSize = 13.sp, maxLines = 1,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                Box(
+                    Modifier
+                        .width(112.dp).height(64.dp)
+                        .iosClickable { onSelect(i) }
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(if (isSel) 2.5.dp else 1.dp, if (isSel) VsColors.Yellow else Color.White.copy(alpha = 0.15f), RoundedCornerShape(12.dp)),
+                ) {
+                    VideoFrame(v.uri, v.durationUs / 3, Modifier.fillMaxSize())
+                    Text(
+                        Formatters.clock(v.durationUs), color = Color.White, fontSize = 12.sp,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
+                    )
+                    if (videos.size > 1) {
+                        Icon(
+                            Icons.Filled.Close, contentDescription = "Remove", tint = Color.White,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp).clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.5f)).iosClickable { onRemove(i) }.padding(2.dp),
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            Column {
+                Text(" ", fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
+                Column(
+                    Modifier.width(112.dp).height(64.dp).iosClickable(onClick = onAdd).glass(RoundedCornerShape(12.dp)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                ) {
+                    Icon(Icons.Filled.Add, null, tint = VsColors.Yellow, modifier = Modifier.size(22.dp))
+                    Text("Add Video", color = VsColors.Yellow, fontSize = 14.sp)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Filmstrip timeline with split markers.
+ * Split modes: a scrollable strip where one clip fills about a third of the width; yellow
+ * markers show every cut, with times underneath. Long-press adds / removes a Custom Split point.
+ * Trim / Custom Cut: the whole video fits the width and two yellow handles select the range.
+ */
+@Composable
+fun Filmstrip(
+    video: VideoInfo,
+    plans: List<ClipPlan>,
+    state: SplitUiState,
+    controller: PreviewController,
+    onLongPress: (Long) -> Unit,
+    onRangeChange: (Long, Long) -> Unit,
+) {
+    if (state.usesRangeHandles) RangeStrip(video, state, controller, onRangeChange)
+    else MarkerStrip(video, plans, controller, onLongPress)
+}
+
+@Composable
+private fun MarkerStrip(video: VideoInfo, plans: List<ClipPlan>, controller: PreviewController, onLongPress: (Long) -> Unit) {
+    val density = LocalDensity.current
+    val duration = video.durationUs.coerceAtLeast(1)
+    val bounds = remember(plans) { (plans.map { it.startUs } + duration).distinct().sorted() }
+    val typicalClip = plans.firstOrNull()?.durationUs ?: duration
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val viewportPx = with(density) { maxWidth.toPx() }
+        // one clip ≈ a third of the screen, but never narrower than the screen in total
+        val usPerPx = maxOf(typicalClip / (viewportPx / 3f), 1f).let { minOf(it, duration / viewportPx) }
+        val cellDp = 56.dp
+        val cellPx = with(density) { cellDp.toPx() }
+        val cellUs = (cellPx * usPerPx).toLong().coerceAtLeast(1)
+        val cells = ((duration + cellUs - 1) / cellUs).toInt().coerceAtLeast(1)
+        val listState = rememberLazyListState()
+        val onLong by rememberUpdatedState(onLongPress)
+        Column {
+            LazyRow(state = listState, modifier = Modifier.fillMaxWidth().height(78.dp)) {
+                items(cells) { i ->
+                    val startUs = i * cellUs
+                    val endUs = minOf(startUs + cellUs, duration)
+                    val widthDp = with(density) { ((endUs - startUs) / usPerPx).toDp() }
+                    Box(
+                        Modifier
+                            .width(widthDp)
+                            .fillMaxHeight()
+                            .pointerInput(startUs) {
+                                detectTapGestures(
+                                    onTap = { o -> controller.seekTo(startUs + (o.x * usPerPx).toLong()) },
+                                    onLongPress = { o -> onLong(startUs + (o.x * usPerPx).toLong()) },
+                                )
+                            },
+                    ) {
+                        VideoFrame(
+                            video.uri, startUs + (endUs - startUs) / 2,
+                            Modifier.padding(top = 8.dp).fillMaxWidth().height(46.dp),
+                            widthPx = 160,
+                        )
+                        Canvas(Modifier.fillMaxSize()) {
+                            val stripTop = 8.dp.toPx(); val stripBottom = stripTop + 46.dp.toPx()
+                            // dark film edges
+                            drawRect(Color.Black.copy(alpha = 0.55f), topLeft = Offset(0f, stripTop), size = androidx.compose.ui.geometry.Size(size.width, 3.dp.toPx()))
+                            drawRect(Color.Black.copy(alpha = 0.55f), topLeft = Offset(0f, stripBottom - 3.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width, 3.dp.toPx()))
+                            for (b in bounds) {
+                                if (b < startUs || b >= endUs && !(b == duration && endUs == duration)) continue
+                                val x = ((b - startUs) / usPerPx).coerceIn(0f, size.width)
+                                val isEdge = b == 0L || b == duration
+                                if (isEdge) {
+                                    // yellow pill handles at both ends, like the mockup
+                                    val w = 14.dp.toPx(); val h = 30.dp.toPx()
+                                    val left = if (b == 0L) x else x - w
+                                    drawRoundRect(VsColors.Yellow, topLeft = Offset(left, stripTop + (46.dp.toPx() - h) / 2), size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = CornerRadius(w / 2))
+                                    drawRect(VsColors.Yellow, topLeft = Offset(if (b == 0L) x else x - 2.dp.toPx(), 0f), size = androidx.compose.ui.geometry.Size(2.dp.toPx(), stripBottom + 4.dp.toPx()))
+                                } else {
+                                    drawRect(VsColors.Yellow, topLeft = Offset(x - 1.5.dp.toPx(), 0f), size = androidx.compose.ui.geometry.Size(3.dp.toPx(), stripBottom + 4.dp.toPx()))
+                                }
+                            }
+                            // playhead
+                            val p = controller.positionUs
+                            if (p in startUs until endUs) {
+                                val x = (p - startUs) / usPerPx
+                                drawRect(Color.White, topLeft = Offset(x - 1.dp.toPx(), stripTop - 4.dp.toPx()), size = androidx.compose.ui.geometry.Size(2.dp.toPx(), 54.dp.toPx()))
+                            }
+                        }
+                        // time labels under markers in this cell
+                        bounds.filter { it in startUs until endUs || (it == duration && endUs == duration) }.forEach { b ->
+                            val xDp = with(density) { ((b - startUs) / usPerPx).toDp() }
+                            Text(
+                                Formatters.clock(b), color = VsColors.TextSecondary, fontSize = 11.sp, maxLines = 1,
+                                modifier = Modifier.align(Alignment.BottomStart).offset(x = if (b == duration) xDp - 30.dp else xDp - 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RangeStrip(video: VideoInfo, state: SplitUiState, controller: PreviewController, onRangeChange: (Long, Long) -> Unit) {
+    val sel = state.selectionFor(video)
+    val duration = video.durationUs.coerceAtLeast(1)
+    val removing = state.mode == com.videosplitter.app.data.ModeType.CUT_CENTER
+    var start by remember(video.uri) { mutableLongStateOf(sel.rangeStartUs) }
+    var end by remember(video.uri) { mutableLongStateOf(if (sel.rangeEndUs > 0) sel.rangeEndUs else duration) }
+    BoxWithConstraints(Modifier.fillMaxWidth().height(78.dp)) {
+        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
+        val usPerPx = duration / widthPx
+        val frames = 8
+        Row(Modifier.padding(top = 8.dp).fillMaxWidth().height(46.dp).clip(RoundedCornerShape(8.dp))) {
+            repeat(frames) { i ->
+                VideoFrame(video.uri, duration * (2 * i + 1) / (2 * frames), Modifier.weight(1f).fillMaxHeight(), widthPx = 160)
+            }
+        }
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(video.uri) {
+                    var dragging = 0 // 1 = start handle, 2 = end handle
+                    detectDragGestures(
+                        onDragStart = { o ->
+                            val t = (o.x * usPerPx).toLong()
+                            dragging = if (abs(t - start) < abs(t - end)) 1 else 2
+                        },
+                        onDragEnd = { onRangeChange(start, end); controller.seekTo(if (dragging == 1) start else end) },
+                    ) { change, _ ->
+                        change.consume()
+                        val t = (change.position.x * usPerPx).toLong().coerceIn(0, duration)
+                        if (dragging == 1) start = minOf(t, end - 1_000_000).coerceAtLeast(0)
+                        else end = maxOf(t, start + 1_000_000).coerceAtMost(duration)
+                    }
+                },
+        ) {
+            val top = 8.dp.toPx(); val h = 46.dp.toPx()
+            val xs = start / usPerPx; val xe = end / usPerPx
+            val dim = Color.Black.copy(alpha = 0.6f)
+            if (removing) {
+                drawRect(dim.copy(alpha = 0.7f), topLeft = Offset(xs, top), size = androidx.compose.ui.geometry.Size(xe - xs, h))
+            } else {
+                drawRect(dim, topLeft = Offset(0f, top), size = androidx.compose.ui.geometry.Size(xs, h))
+                drawRect(dim, topLeft = Offset(xe, top), size = androidx.compose.ui.geometry.Size(size.width - xe, h))
+            }
+            drawRect(VsColors.Yellow, topLeft = Offset(xs, top), size = androidx.compose.ui.geometry.Size(xe - xs, 3.dp.toPx()))
+            drawRect(VsColors.Yellow, topLeft = Offset(xs, top + h - 3.dp.toPx()), size = androidx.compose.ui.geometry.Size(xe - xs, 3.dp.toPx()))
+            val hw = 14.dp.toPx()
+            drawRoundRect(VsColors.Yellow, topLeft = Offset(xs - hw / 2, top - 4.dp.toPx()), size = androidx.compose.ui.geometry.Size(hw, h + 8.dp.toPx()), cornerRadius = CornerRadius(hw / 2))
+            drawRoundRect(VsColors.Yellow, topLeft = Offset(xe - hw / 2, top - 4.dp.toPx()), size = androidx.compose.ui.geometry.Size(hw, h + 8.dp.toPx()), cornerRadius = CornerRadius(hw / 2))
+            val p = controller.positionUs / usPerPx
+            drawRect(Color.White, topLeft = Offset(p - 1.dp.toPx(), top - 2.dp.toPx()), size = androidx.compose.ui.geometry.Size(2.dp.toPx(), h + 4.dp.toPx()))
+        }
+        Text(Formatters.clock(start), color = VsColors.Yellow, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).offset(x = with(LocalDensity.current) { (start / usPerPx).toDp() }.coerceAtMost(maxWidth - 40.dp)))
+        Text(Formatters.clock(end), color = VsColors.Yellow, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).offset(x = with(LocalDensity.current) { (end / usPerPx).toDp() - 30.dp }.coerceAtLeast(0.dp)))
+    }
+}
+
+/** Colour filter used to preview an effect on small thumbnails (Efeitos panel). */
+fun effectColorFilter(effect: VideoEffect): ColorFilter? =
+    if (effect == VideoEffect.NONE) null
+    else ColorFilter.colorMatrix(ColorMatrix(ColorMatrices.toAndroidColorMatrix(ColorMatrices.forEffect(effect))))

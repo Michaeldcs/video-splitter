@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Scissors animation frame 1 (drawn for this app). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFD60A" android:pathData="M10.76,14.18 L13.84,12.37 L18.22,2.69 L11.96,11.15 Z M9.82,13.24 L13.37,12.84 L21.31,5.78 L12.15,10.96 Z" />
+    <path android:strokeColor="#FFFFD60A" android:strokeWidth="1.6" android:fillColor="#00000000" android:pathData="M11.24,17.98 m-2.40,0 a2.40,2.40 0 1,0 4.80,0 a2.40,2.40 0 1,0 -4.80,0 M6.02,12.76 m-2.40,0 a2.40,2.40 0 1,0 4.80,0 a2.40,2.40 0 1,0 -4.80,0" />
+    <path android:fillColor="#99FFFFFF" android:pathData="M2.1,22.2 h1.6 v0.8 h-1.6 Z M5.3,22.2 h1.6 v0.8 h-1.6 Z M8.5,22.2 h1.6 v0.8 h-1.6 Z M11.7,22.2 h1.6 v0.8 h-1.6 Z M14.9,22.2 h1.6 v0.8 h-1.6 Z M18.1,22.2 h1.6 v0.8 h-1.6 Z M21.3,22.2 h1.6 v0.8 h-1.6 Z" />
+</vector>

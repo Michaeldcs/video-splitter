@@ -1,0 +1,298 @@
+package com.videosplitter.core
+
+import java.net.URLDecoder
+import java.net.URLEncoder
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Fonts offered by the text tool. All are system font families that ship with Android
+ * (no font download, nothing paid). [family] is the name for Typeface.create().
+ */
+enum class TextFont(val label: String, val family: String, val bold: Boolean = false, val italic: Boolean = false) {
+    SANS("Sans", "sans-serif"),
+    BOLD("Bold", "sans-serif", bold = true),
+    BLACK("Black", "sans-serif-black"),
+    LIGHT("Light", "sans-serif-light"),
+    CONDENSED("Condensed", "sans-serif-condensed", bold = true),
+    SERIF("Serif", "serif"),
+    SERIF_ITALIC("Classic", "serif", bold = true, italic = true),
+    MONO("Mono", "monospace"),
+    CASUAL("Casual", "casual"),
+    CURSIVE("Script", "cursive"),
+    SMALLCAPS("Small caps", "sans-serif-smallcaps"),
+    ITALIC("Italic", "sans-serif", bold = true, italic = true);
+}
+
+/** Shape drawn behind a text (or around it). */
+enum class TextShape(val label: String) {
+    NONE("None"),
+    ROUNDED("Box"),
+    PILL("Pill"),
+    CIRCLE("Circle"),
+    HEART("Heart"),
+    STAR("Star"),
+    BUBBLE("Bubble"),
+    BURST("Burst");
+}
+
+/**
+ * Something laid over the video. Positions are normalised (0..1) centres relative to the frame,
+ * so a layer sits in exactly the same place in every clip and at every output resolution.
+ */
+sealed interface OverlayLayer {
+    val id: String
+    val x: Float
+    val y: Float
+    val scale: Float
+    fun moved(x: Float, y: Float): OverlayLayer
+    fun scaled(scale: Float): OverlayLayer
+}
+
+data class TextLayer(
+    override val id: String,
+    val text: String,
+    val font: TextFont = TextFont.BOLD,
+    val color: Int = 0xFFFFFFFF.toInt(),
+    val shape: TextShape = TextShape.ROUNDED,
+    val shapeColor: Int = 0x99000000.toInt(),
+    override val x: Float = 0.5f,
+    override val y: Float = 0.82f,
+    override val scale: Float = 1f,
+) : OverlayLayer {
+    override fun moved(x: Float, y: Float) = copy(x = LayerGeometry.clamp01(x), y = LayerGeometry.clamp01(y))
+    override fun scaled(scale: Float) = copy(scale = LayerGeometry.clampScale(scale))
+}
+
+data class EmojiLayer(
+    override val id: String,
+    val emoji: String,
+    override val x: Float = 0.85f,
+    override val y: Float = 0.18f,
+    override val scale: Float = 1f,
+) : OverlayLayer {
+    override fun moved(x: Float, y: Float) = copy(x = LayerGeometry.clamp01(x), y = LayerGeometry.clamp01(y))
+    override fun scaled(scale: Float) = copy(scale = LayerGeometry.clampScale(scale))
+}
+
+/** A photo from the gallery or a transparent PNG logo (alpha is kept). [path] is an app-private copy. */
+data class ImageLayer(
+    override val id: String,
+    val path: String,
+    val isLogo: Boolean,
+    /** Image aspect ratio (width / height), used for placement before the bitmap is loaded. */
+    val aspect: Float = 1f,
+    override val x: Float = if (isLogo) 0.86f else 0.5f,
+    override val y: Float = if (isLogo) 0.86f else 0.5f,
+    override val scale: Float = 1f,
+) : OverlayLayer {
+    override fun moved(x: Float, y: Float) = copy(x = LayerGeometry.clamp01(x), y = LayerGeometry.clamp01(y))
+    override fun scaled(scale: Float) = copy(scale = LayerGeometry.clampScale(scale))
+}
+
+data class PixelRect(val left: Float, val top: Float, val width: Float, val height: Float) {
+    val right: Float get() = left + width
+    val bottom: Float get() = top + height
+    val centerX: Float get() = left + width / 2
+    val centerY: Float get() = top + height / 2
+}
+
+/** Shared placement rules for the live preview and the exported frames. */
+object LayerGeometry {
+    const val MIN_SCALE = 0.3f
+    const val MAX_SCALE = 4f
+
+    fun clamp01(v: Float) = v.coerceIn(0f, 1f)
+    fun clampScale(v: Float) = v.coerceIn(MIN_SCALE, MAX_SCALE)
+
+    /** Text size in px: 5.5% of the frame's short side at scale 1. */
+    fun textSizePx(frameW: Int, frameH: Int, scale: Float) = min(frameW, frameH) * 0.055f * scale
+
+    /** Emoji size in px: 12% of the short side at scale 1. */
+    fun emojiSizePx(frameW: Int, frameH: Int, scale: Float) = min(frameW, frameH) * 0.12f * scale
+
+    /** Image box: 30% (photo) / 18% (logo) of the short side wide at scale 1, keeping the aspect ratio. */
+    fun imageSize(frameW: Int, frameH: Int, aspect: Float, isLogo: Boolean, scale: Float): Pair<Float, Float> {
+        val w = min(frameW, frameH) * (if (isLogo) 0.18f else 0.30f) * scale
+        val a = if (aspect > 0f) aspect else 1f
+        return w to w / a
+    }
+
+    /**
+     * Rect of a [w] x [h] layer whose normalised centre is ([x], [y]), kept fully inside the frame
+     * when it fits (so a logo dragged to a corner never gets cut off).
+     */
+    fun place(w: Float, h: Float, frameW: Int, frameH: Int, x: Float, y: Float): PixelRect {
+        var left = clamp01(x) * frameW - w / 2
+        var top = clamp01(y) * frameH - h / 2
+        left = if (w <= frameW) left.coerceIn(0f, frameW - w) else (frameW - w) / 2
+        top = if (h <= frameH) top.coerceIn(0f, frameH - h) else (frameH - h) / 2
+        return PixelRect(left, top, w, h)
+    }
+
+    /** Padding around a text inside its shape (circles, hearts and stars need more room). */
+    fun shapePadding(shape: TextShape, textSize: Float): Pair<Float, Float> = when (shape) {
+        TextShape.NONE -> 0f to 0f
+        TextShape.ROUNDED -> textSize * 0.45f to textSize * 0.25f
+        TextShape.PILL -> textSize * 0.8f to textSize * 0.3f
+        TextShape.BUBBLE -> textSize * 0.6f to textSize * 0.35f
+        TextShape.CIRCLE -> textSize * 0.55f to textSize * 0.55f
+        TextShape.HEART -> textSize * 0.9f to textSize * 1.0f
+        TextShape.STAR, TextShape.BURST -> textSize * 1.1f to textSize * 1.1f
+    }
+
+    /** Final box of a shape around a [textW] x [textH] text block. Circles/hearts/stars are square. */
+    fun shapeBox(shape: TextShape, textW: Float, textH: Float, textSize: Float): Pair<Float, Float> {
+        val (px, py) = shapePadding(shape, textSize)
+        val w = textW + 2 * px
+        val h = textH + 2 * py
+        return when (shape) {
+            TextShape.CIRCLE, TextShape.HEART, TextShape.STAR, TextShape.BURST -> max(w, h).let { it to it }
+            TextShape.BUBBLE -> w to h * 1.25f // room for the tail
+            else -> w to h
+        }
+    }
+}
+
+/**
+ * Shape outlines as polygons (points in a [w] x [h] box), used both by the Compose preview and
+ * by the Canvas renderer of the export, so both look identical.
+ */
+object ShapePaths {
+
+    fun outline(shape: TextShape, w: Float, h: Float): List<Pair<Float, Float>> = when (shape) {
+        TextShape.NONE -> emptyList()
+        TextShape.ROUNDED -> roundedRect(w, h, min(w, h) * 0.22f)
+        TextShape.PILL -> roundedRect(w, h, min(w, h) / 2)
+        TextShape.CIRCLE -> ellipse(w, h)
+        TextShape.HEART -> heart(w, h)
+        TextShape.STAR -> star(w, h, 5, 0.5f)
+        TextShape.BURST -> star(w, h, 12, 0.78f)
+        TextShape.BUBBLE -> bubble(w, h)
+    }
+
+    fun roundedRect(w: Float, h: Float, r0: Float, perCorner: Int = 8): List<Pair<Float, Float>> {
+        val r = r0.coerceAtMost(min(w, h) / 2)
+        val pts = ArrayList<Pair<Float, Float>>()
+        val corners = listOf(
+            Triple(w - r, r, -PI / 2), Triple(w - r, h - r, 0.0), Triple(r, h - r, PI / 2), Triple(r, r, PI),
+        )
+        for ((cx, cy, start) in corners) {
+            for (i in 0..perCorner) {
+                val a = start + (PI / 2) * i / perCorner
+                pts += (cx + r * cos(a)).toFloat() to (cy + r * sin(a)).toFloat()
+            }
+        }
+        return pts
+    }
+
+    fun ellipse(w: Float, h: Float, n: Int = 48): List<Pair<Float, Float>> = (0 until n).map {
+        val a = 2 * PI * it / n
+        (w / 2 + w / 2 * cos(a)).toFloat() to (h / 2 + h / 2 * sin(a)).toFloat()
+    }
+
+    /** Classic parametric heart, fitted to the box. */
+    fun heart(w: Float, h: Float, n: Int = 72): List<Pair<Float, Float>> {
+        val raw = (0 until n).map {
+            val t = 2 * PI * it / n
+            val x = 16 * sin(t).pow(3)
+            val y = 13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t)
+            x to -y
+        }
+        val minX = raw.minOf { it.first }; val maxX = raw.maxOf { it.first }
+        val minY = raw.minOf { it.second }; val maxY = raw.maxOf { it.second }
+        return raw.map { (x, y) ->
+            ((x - minX) / (maxX - minX) * w).toFloat() to ((y - minY) / (maxY - minY) * h).toFloat()
+        }
+    }
+
+    fun star(w: Float, h: Float, points: Int, innerRatio: Float): List<Pair<Float, Float>> = (0 until points * 2).map {
+        val a = -PI / 2 + PI * it / points
+        val r = if (it % 2 == 0) 1f else innerRatio
+        (w / 2 + w / 2 * r * cos(a)).toFloat() to (h / 2 + h / 2 * r * sin(a)).toFloat()
+    }
+
+    /** Speech bubble: rounded body in the top 80% with a tail at the bottom left. */
+    fun bubble(w: Float, h: Float): List<Pair<Float, Float>> {
+        val bodyH = h * 0.8f
+        val body = roundedRect(w, bodyH, min(w, bodyH) * 0.3f)
+        // insert the tail between the bottom-right and bottom-left corners
+        val idx = body.indexOfFirst { it.first < w * 0.5f && it.second >= bodyH - 0.01f }.coerceAtLeast(0)
+        val tail = listOf(w * 0.34f to bodyH, w * 0.18f to h, w * 0.22f to bodyH)
+        return body.subList(0, idx) + tail + body.subList(idx, body.size)
+    }
+
+    /** Ray-casting point-in-polygon test (used by tests and hit-testing). */
+    fun contains(poly: List<Pair<Float, Float>>, x: Float, y: Float): Boolean {
+        var inside = false
+        var j = poly.size - 1
+        for (i in poly.indices) {
+            val (xi, yi) = poly[i]; val (xj, yj) = poly[j]
+            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside
+            j = i
+        }
+        return inside
+    }
+}
+
+/**
+ * Clip-number counter burnt on each clip: a small number inside a circle at the top centre.
+ * Dark translucent disc + thin white ring + white bold number = readable on bright and dark video.
+ */
+object ClipCounter {
+    const val FILL_ARGB = 0x8C000000.toInt()   // 55% black
+    const val RING_ARGB = 0xE6FFFFFF.toInt()   // 90% white
+    const val TEXT_ARGB = 0xFFFFFFFF.toInt()
+
+    /** Diameter: 6.5% of the short side, never below 28 px. */
+    fun diameter(frameW: Int, frameH: Int): Float = max(28f, min(frameW, frameH) * 0.065f)
+
+    /** Circle rect, centred horizontally, a little below the top edge. */
+    fun rect(frameW: Int, frameH: Int): PixelRect {
+        val d = diameter(frameW, frameH)
+        val margin = max(8f, min(frameW, frameH) * 0.03f)
+        return PixelRect(frameW / 2f - d / 2, margin, d, d)
+    }
+
+    /** Number size so that up to 3 digits fit inside the circle. */
+    fun textSize(frameW: Int, frameH: Int, label: String): Float {
+        val d = diameter(frameW, frameH)
+        return d * when (label.length) { 1 -> 0.55f; 2 -> 0.48f; else -> 0.38f }
+    }
+
+    fun ringWidth(frameW: Int, frameH: Int): Float = max(1.5f, diameter(frameW, frameH) * 0.06f)
+
+    fun label(index: Int): String = index.toString()
+}
+
+/** Text form of the layer list, stored with each job (no JSON library needed, survives any text). */
+object LayerCodec {
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    private fun dec(s: String) = URLDecoder.decode(s, "UTF-8")
+    private fun f(v: Float) = ((v * 10_000).roundToInt() / 10_000f).toString()
+
+    fun encode(layers: List<OverlayLayer>): String = layers.joinToString("\n") { l ->
+        when (l) {
+            is TextLayer -> listOf("T", enc(l.id), enc(l.text), l.font.name, l.color.toString(), l.shape.name, l.shapeColor.toString(), f(l.x), f(l.y), f(l.scale))
+            is EmojiLayer -> listOf("E", enc(l.id), enc(l.emoji), f(l.x), f(l.y), f(l.scale))
+            is ImageLayer -> listOf("I", enc(l.id), enc(l.path), if (l.isLogo) "1" else "0", f(l.aspect), f(l.x), f(l.y), f(l.scale))
+        }.joinToString("|")
+    }
+
+    fun decode(s: String): List<OverlayLayer> = s.lines().filter { it.isNotBlank() }.mapNotNull { line ->
+        val p = line.split('|')
+        runCatching {
+            when (p[0]) {
+                "T" -> TextLayer(dec(p[1]), dec(p[2]), TextFont.valueOf(p[3]), p[4].toInt(), TextShape.valueOf(p[5]), p[6].toInt(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat())
+                "E" -> EmojiLayer(dec(p[1]), dec(p[2]), p[3].toFloat(), p[4].toFloat(), p[5].toFloat())
+                "I" -> ImageLayer(dec(p[1]), dec(p[2]), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat())
+                else -> null
+            }
+        }.getOrNull()
+    }
+}
