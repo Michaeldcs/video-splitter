@@ -29,6 +29,7 @@ import com.videosplitter.app.ui.nav.IosTransitions
 import com.videosplitter.app.ui.settings.SettingsScreen
 import com.videosplitter.app.ui.splash.LaunchSplash
 import com.videosplitter.app.ui.split.SplitScreen
+import kotlinx.coroutines.launch
 
 object Routes {
     const val HOME = "home"
@@ -125,8 +126,8 @@ fun VideoSplitterRoot(showSplash: Boolean) {
             // Home zooms in while the splash logo zooms out (starts a little before it ends).
             kotlinx.coroutines.delay(950)
             kotlinx.coroutines.coroutineScope {
-                kotlinx.coroutines.launch { homeScale.animateTo(1f, tween(560, easing = IosTransitions.IosEase)) }
-                kotlinx.coroutines.launch { homeAlpha.animateTo(1f, tween(460)) }
+                launch { homeScale.animateTo(1f, tween(560, easing = IosTransitions.IosEase)) }
+                launch { homeAlpha.animateTo(1f, tween(460)) }
             }
         }
     }
