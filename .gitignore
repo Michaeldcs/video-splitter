@@ -7,6 +7,6 @@ local.properties
 .DS_Store
 captures/
 .kotlin/
-# Keystores (never commit signing keys)
+# Keystores (never commit signing keys — except the intentional test-only debug.keystore, force-added)
 *.jks
 *.keystore

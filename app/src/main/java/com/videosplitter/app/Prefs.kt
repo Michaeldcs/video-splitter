@@ -19,6 +19,11 @@ class Prefs(context: Context) {
     private val _haptics = MutableStateFlow(sp.getBoolean(KEY_HAPTICS, true))
     val haptics: StateFlow<Boolean> = _haptics
 
+    private val _queueCardSeen = MutableStateFlow(sp.getLong(KEY_QUEUE_SEEN, 0L))
+    /** finishedAt of the last export batch whose "100%" card was already shown on Home. */
+    val queueCardSeenUntil: StateFlow<Long> = _queueCardSeen
+    fun setQueueCardSeenUntil(v: Long) { sp.edit { putLong(KEY_QUEUE_SEEN, v) }; _queueCardSeen.value = v }
+
     fun setKeepFinished(v: Boolean) { sp.edit { putBoolean(KEY_KEEP, v) }; _keepFinished.value = v }
     fun setDefaultResolution(v: String) { sp.edit { putString(KEY_RES, v) }; _defaultResolution.value = v }
     fun setHaptics(v: Boolean) { sp.edit { putBoolean(KEY_HAPTICS, v) }; _haptics.value = v }
@@ -27,5 +32,6 @@ class Prefs(context: Context) {
         const val KEY_KEEP = "keep_finished"
         const val KEY_RES = "default_resolution"
         const val KEY_HAPTICS = "haptics"
+        const val KEY_QUEUE_SEEN = "queue_card_seen_until"
     }
 }

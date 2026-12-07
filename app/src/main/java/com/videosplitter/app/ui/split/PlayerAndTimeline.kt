@@ -5,11 +5,14 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -34,10 +37,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -63,10 +69,13 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -92,11 +101,13 @@ import com.videosplitter.app.ui.components.glass
 import com.videosplitter.app.ui.components.iosClickable
 import com.videosplitter.app.ui.theme.VsColors
 import com.videosplitter.core.ClipPlan
+import com.videosplitter.core.LayerGeometry
 import com.videosplitter.core.ColorMatrices
 import com.videosplitter.core.Formatters
 import com.videosplitter.core.VideoEffect
 import kotlinx.coroutines.delay
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.roundToInt
 
 /** Shared player controller so the timeline can seek the preview. */
@@ -120,7 +131,11 @@ fun VideoPreview(
     controller: PreviewController,
     modifier: Modifier = Modifier,
     onSelectLayer: (String?) -> Unit = {},
-    onTransformLayer: (id: String, dx: Float, dy: Float, zoom: Float) -> Unit = { _, _, _, _ -> },
+    onTransformLayer: (id: String, dx: Float, dy: Float, zoom: Float, rotation: Float) -> Unit = { _, _, _, _, _ -> },
+    onHandleLayer: (id: String, zoom: Float, deltaDegrees: Float) -> Unit = { _, _, _ -> },
+    onBeginGesture: () -> Unit = {},
+    onUndo: () -> Unit = {},
+    onUndoAll: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val video = state.current
@@ -183,15 +198,22 @@ fun VideoPreview(
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-            LayerOverlay(state, onSelectLayer, onTransformLayer)
+            LayerOverlay(state, onSelectLayer, onTransformLayer, onHandleLayer, onBeginGesture)
             // While a layer is selected the controls step aside so every spot of the frame can be dragged.
             val editing = state.selectedLayerId != null
-            if (editing) {
-                Text(
-                    "Done", color = VsColors.OnYellow, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(50))
-                        .background(VsColors.Yellow).iosClickable { onSelectLayer(null) }.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.undoSteps > 0 || state.layers.isNotEmpty()) UndoButton(state.undoSteps, onUndo, onUndoAll)
+                if (editing) {
+                    Text(
+                        "Done", color = VsColors.OnYellow, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(VsColors.Yellow).iosClickable { onSelectLayer(null) }.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                }
             }
             if (!editing) {
                 // centre play / pause
@@ -244,7 +266,9 @@ fun VideoPreview(
 private fun LayerOverlay(
     state: SplitUiState,
     onSelect: (String?) -> Unit,
-    onTransform: (String, Float, Float, Float) -> Unit,
+    onTransform: (String, Float, Float, Float, Float) -> Unit,
+    onHandle: (String, Float, Float) -> Unit,
+    onBeginGesture: () -> Unit,
 ) {
     val v = state.current ?: return
     val dispW = if (v.rotation % 180 == 0) v.width else v.height
@@ -254,6 +278,9 @@ private fun LayerOverlay(
     val layers by rememberUpdatedState(state.layers)
     val select by rememberUpdatedState(onSelect)
     val transform by rememberUpdatedState(onTransform)
+    val begin by rememberUpdatedState(onBeginGesture)
+    val handle by rememberUpdatedState(onHandle)
+    val selectedNow by rememberUpdatedState(state.selectedLayer)
     val density = LocalDensity.current
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -274,9 +301,39 @@ private fun LayerOverlay(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val p = down.position - Offset(left, top)
+                    val handleRadius = 26.dp.toPx()
+
+                    // 1) Corner handle of the selected layer: drag it to resize and rotate.
+                    val sel = selectedNow
+                    if (sel != null) {
+                        val r = OverlayRenderer.bounds(frameW, frameH, sel)
+                        val (hx, hy) = LayerGeometry.handlePoint(r, sel.rotation)
+                        if ((p - Offset(hx, hy)).getDistance() <= handleRadius) {
+                            down.consume()
+                            begin()
+                            val centre = Offset(r.centerX, r.centerY)
+                            var prev = p - centre
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val ch = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!ch.pressed) break
+                                val now = ch.position - Offset(left, top) - centre
+                                val d0 = prev.getDistance(); val d1 = now.getDistance()
+                                if (d0 > 4f && d1 > 4f) {
+                                    val delta = Math.toDegrees((atan2(now.y, now.x) - atan2(prev.y, prev.x)).toDouble()).toFloat()
+                                    val turn = if (delta > 180f) delta - 360f else if (delta < -180f) delta + 360f else delta
+                                    handle(sel.id, d1 / d0, turn)
+                                }
+                                prev = now
+                                ch.consume()
+                            }
+                            return@awaitEachGesture
+                        }
+                    }
+
+                    // 2) A layer: drag to move, pinch to resize, twist with two fingers to rotate.
                     val hit = layers.lastOrNull { l ->
-                        val r = OverlayRenderer.bounds(frameW, frameH, l)
-                        p.x >= r.left - slop && p.x <= r.right + slop && p.y >= r.top - slop && p.y <= r.bottom + slop
+                        LayerGeometry.hit(OverlayRenderer.bounds(frameW, frameH, l), l.rotation, p.x, p.y, slop)
                     }
                     if (hit == null) {
                         if (waitForUpOrCancellation() != null) select(null)
@@ -284,12 +341,14 @@ private fun LayerOverlay(
                     }
                     down.consume()
                     select(hit.id)
+                    begin() // the whole drag / pinch is one undo step
                     while (true) {
                         val event = awaitPointerEvent()
                         if (event.changes.none { it.pressed }) break
                         val pan = event.calculatePan()
                         val zoom = event.calculateZoom()
-                        if (pan != Offset.Zero || zoom != 1f) transform(hit.id, pan.x / frameW, pan.y / frameH, zoom)
+                        val turn = event.calculateRotation()
+                        if (pan != Offset.Zero || zoom != 1f || turn != 0f) transform(hit.id, pan.x / frameW, pan.y / frameH, zoom, turn)
                         event.changes.forEach { it.consume() }
                     }
                 }
@@ -306,14 +365,65 @@ private fun LayerOverlay(
             }
             state.layers.firstOrNull { it.id == selectedId }?.let { l ->
                 val r = OverlayRenderer.bounds(frameW, frameH, l)
-                drawRoundRect(
-                    color = VsColors.Yellow,
-                    topLeft = Offset(left + r.left - 4f, top + r.top - 4f),
-                    size = androidx.compose.ui.geometry.Size(r.width + 8f, r.height + 8f),
-                    cornerRadius = CornerRadius(10f, 10f),
-                    style = Stroke(width = 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))),
+                // Dashed frame turned with the layer, plus the resize/rotate handle on its corner.
+                rotate(l.rotation, pivot = Offset(left + r.centerX, top + r.centerY)) {
+                    drawRoundRect(
+                        color = VsColors.Yellow,
+                        topLeft = Offset(left + r.left - 4f, top + r.top - 4f),
+                        size = androidx.compose.ui.geometry.Size(r.width + 8f, r.height + 8f),
+                        cornerRadius = CornerRadius(10f, 10f),
+                        style = Stroke(width = 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))),
+                    )
+                }
+                val (hx, hy) = LayerGeometry.handlePoint(r, l.rotation)
+                val hc = Offset(left + hx, top + hy)
+                val hr = 11.dp.toPx()
+                drawCircle(Color.Black.copy(alpha = 0.35f), hr + 2.dp.toPx(), hc)
+                drawCircle(VsColors.Yellow, hr, hc)
+                // little "turn" arrow inside the handle
+                drawArc(
+                    color = VsColors.OnYellow, startAngle = -60f, sweepAngle = 260f, useCenter = false,
+                    topLeft = hc - Offset(hr * 0.55f, hr * 0.55f), size = androidx.compose.ui.geometry.Size(hr * 1.1f, hr * 1.1f),
+                    style = Stroke(width = 1.8.dp.toPx()),
                 )
             }
+        }
+    }
+}
+
+/**
+ * Curved back arrow. Tap: undo the last overlay action (repeat to go back step by step).
+ * Long-press: menu with "Undo all" to remove every change at once.
+ */
+@kotlin.OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun UndoButton(steps: Int, onUndo: () -> Unit, onUndoAll: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val enabled = steps > 0
+    Box {
+        Box(
+            Modifier.size(34.dp).clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.55f))
+                .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                .combinedClickable(
+                    enabled = enabled,
+                    onClickLabel = "Undo",
+                    onLongClickLabel = "Undo all",
+                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onUndo() },
+                    onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.AutoMirrored.Filled.Undo, "Undo", tint = if (enabled) Color.White else Color.White.copy(alpha = 0.35f), modifier = Modifier.size(20.dp))
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Undo all ($steps ${if (steps == 1) "step" else "steps"})") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Undo, null) },
+                onClick = { menu = false; onUndoAll() },
+            )
+            DropdownMenuItem(text = { Text("Undo last") }, onClick = { menu = false; onUndo() })
         }
     }
 }

@@ -54,6 +54,7 @@ import com.videosplitter.app.ui.components.iosClickable
 import com.videosplitter.app.ui.theme.VsColors
 import com.videosplitter.app.util.openExternally
 import com.videosplitter.app.util.shareAll
+import com.videosplitter.app.util.shareOne
 import com.videosplitter.core.Formatters
 import com.videosplitter.core.JobStatus
 
@@ -116,6 +117,7 @@ fun FolderDetailScreen(jobId: Long, onBack: () -> Unit) {
                     clip, total = clips.size, isAudio = isAudio,
                     running = job?.status == JobStatus.RUNNING,
                     onClick = { clip.uri?.let { openExternally(context, Uri.parse(it), mime) } },
+                    onShare = { clip.uri?.let { shareOne(context, Uri.parse(it), mime, if (isAudio) "Share audio ${clip.clipIndex}" else "Share clip ${clip.clipIndex}") } },
                 )
             }
             if (clips.isEmpty()) {
@@ -132,7 +134,7 @@ fun FolderDetailScreen(jobId: Long, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ClipRow(clip: ClipEntity, total: Int, isAudio: Boolean, running: Boolean, onClick: () -> Unit) {
+private fun ClipRow(clip: ClipEntity, total: Int, isAudio: Boolean, running: Boolean, onClick: () -> Unit, onShare: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().iosClickable(enabled = clip.done, onClick = onClick).glass(RoundedCornerShape(16.dp)).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -154,7 +156,18 @@ private fun ClipRow(clip: ClipEntity, total: Int, isAudio: Boolean, running: Boo
                 if (clip.done) Text(Formatters.size(clip.sizeBytes), color = VsColors.TextSecondary, fontSize = 14.sp)
             }
         }
-        Box(Modifier.padding(start = 10.dp, end = 4.dp).size(24.dp), contentAlignment = Alignment.Center) {
+        if (clip.done && clip.uri != null) {
+            // Share just this clip / audio piece (Share All stays at the top).
+            Box(
+                Modifier.padding(start = 8.dp).size(38.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .iosClickable(onClick = onShare),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.IosShare, if (isAudio) "Share this audio" else "Share this clip", tint = VsColors.Yellow, modifier = Modifier.size(20.dp))
+            }
+        }
+        Box(Modifier.padding(start = 8.dp, end = 4.dp).size(24.dp), contentAlignment = Alignment.Center) {
             if (clip.done) {
                 Icon(Icons.Filled.CheckCircle, "Done", tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(22.dp))
             } else if (running) {

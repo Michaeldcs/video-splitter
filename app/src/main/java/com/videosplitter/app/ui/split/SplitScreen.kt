@@ -4,7 +4,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -33,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FlipToFront
 import androidx.compose.material.icons.filled.Tune
@@ -97,6 +101,7 @@ import com.videosplitter.core.TextFont
 import com.videosplitter.core.TextLayer
 import com.videosplitter.core.TextShape
 import com.videosplitter.core.VideoEffect
+import kotlin.math.roundToInt
 
 @Composable
 fun SplitScreen(
@@ -130,7 +135,20 @@ fun SplitScreen(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            VideoPreview(state, controller, onSelectLayer = vm::selectLayer, onTransformLayer = vm::transformLayer)
+            VideoPreview(
+                state, controller,
+                onSelectLayer = vm::selectLayer,
+                onTransformLayer = vm::transformLayer,
+                onHandleLayer = vm::handleTransform,
+                onBeginGesture = vm::beginLayerGesture,
+                onUndo = vm::undo,
+                onUndoAll = vm::undoAll,
+            )
+            AnimatedVisibility(
+                visible = state.selectedLayer != null,
+                enter = fadeIn(tween(200)) + expandVertically(tween(260)),
+                exit = fadeOut(tween(160)) + shrinkVertically(tween(220)),
+            ) { LayerEditorCard(state, vm) }
             VideoStrip(
                 videos = state.videos,
                 selected = state.selected,
@@ -172,18 +190,23 @@ fun SplitScreen(
                 }
             }
 
+            // No panel until a tool is tapped; tapping the same tool again closes it.
             AnimatedContent(
                 targetState = state.tool,
-                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                transitionSpec = { (fadeIn(tween(220)) + expandVertically(tween(260))) togetherWith (fadeOut(tween(160)) + shrinkVertically(tween(220))) },
                 label = "tool",
             ) { tool ->
-                Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(12.dp)) {
-                    when (tool) {
-                        Tool.SUBTITLE -> SubtitlePanel(state, vm)
-                        Tool.EMOJI -> EmojiPanel(state, vm)
-                        Tool.EFFECTS -> EffectsPanel(state, vm)
-                        Tool.ADJUST -> AdjustPanel(state, vm)
+                if (tool != null) {
+                    Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(12.dp)) {
+                        when (tool) {
+                            Tool.SUBTITLE -> SubtitlePanel(state, vm)
+                            Tool.EMOJI -> EmojiPanel(state, vm)
+                            Tool.EFFECTS -> EffectsPanel(state, vm)
+                            Tool.ADJUST -> AdjustPanel(state, vm)
+                        }
                     }
+                } else {
+                    Spacer(Modifier.fillMaxWidth().height(0.dp))
                 }
             }
 
@@ -263,22 +286,47 @@ private fun Swatches(colors: List<Int>, selected: Int, onPick: (Int) -> Unit) {
     }
 }
 
-/** Selected layer: size slider, bring to front, delete. */
+/**
+ * Editor for the selected layer (text, emoji/sticker, photo or logo), right under the video:
+ * Size, Opacity and Rotation sliders, plus duplicate, bring to front and delete.
+ */
 @Composable
-private fun LayerControls(state: SplitUiState, vm: SplitViewModel) {
+private fun LayerEditorCard(state: SplitUiState, vm: SplitViewModel) {
     val l = state.selectedLayer ?: return
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Size", color = VsColors.TextTertiary, fontSize = 13.sp, modifier = Modifier.width(40.dp))
+    val kind = when (l) {
+        is TextLayer -> "Text"
+        is EmojiLayer -> "Sticker"
+        is ImageLayer -> if (l.isLogo) "Logo" else "Photo"
+    }
+    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Edit $kind", color = VsColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Icon(Icons.Filled.ContentCopy, "Duplicate", tint = VsColors.Text, modifier = Modifier.size(24.dp).iosClickable { vm.duplicateSelectedLayer() })
+            Icon(Icons.Filled.FlipToFront, "Bring to front", tint = VsColors.Text, modifier = Modifier.padding(start = 16.dp).size(24.dp).iosClickable { vm.bringToFront() })
+            Icon(Icons.Filled.Delete, "Delete layer", tint = VsColors.Danger, modifier = Modifier.padding(start = 16.dp).size(24.dp).iosClickable { vm.deleteSelectedLayer() })
+        }
+        EditorSlider("Size", "${(l.scale * 100).roundToInt()}%", l.scale, LayerGeometry.MIN_SCALE..LayerGeometry.MAX_SCALE, vm::setLayerScale, vm::endLayerEdit)
+        EditorSlider("Opacity", "${(l.opacity * 100).roundToInt()}%", l.opacity, LayerGeometry.MIN_OPACITY..1f, vm::setLayerOpacity, vm::endLayerEdit)
+        EditorSlider("Rotate", "${l.rotation.roundToInt()}°", l.rotation, -180f..180f, vm::setLayerRotation, vm::endLayerEdit)
+        Text(
+            "Drag to move · pinch to resize · twist with two fingers or drag the yellow corner handle to rotate. It stays in this spot in every clip.",
+            color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun EditorSlider(label: String, value: String, v: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit, onDone: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = VsColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.width(64.dp))
         Slider(
-            value = l.scale, onValueChange = vm::setLayerScale,
-            valueRange = LayerGeometry.MIN_SCALE..LayerGeometry.MAX_SCALE,
-            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = VsColors.Yellow),
+            value = v.coerceIn(range.start, range.endInclusive), onValueChange = onChange, onValueChangeFinished = onDone,
+            valueRange = range,
+            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = VsColors.Yellow, inactiveTrackColor = Color.White.copy(alpha = 0.18f)),
             modifier = Modifier.weight(1f),
         )
-        Icon(Icons.Filled.FlipToFront, "Bring to front", tint = VsColors.Text, modifier = Modifier.padding(start = 6.dp).size(26.dp).iosClickable { vm.bringToFront() })
-        Icon(Icons.Filled.Delete, "Delete layer", tint = VsColors.Danger, modifier = Modifier.padding(start = 12.dp).size(26.dp).iosClickable { vm.deleteSelectedLayer() })
+        Text(value, color = VsColors.Text, fontSize = 13.sp, modifier = Modifier.width(48.dp).padding(start = 6.dp))
     }
-    Text("Drag on the video to move it, pinch to resize. It stays in this spot in every clip.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
 }
 
 /** Chips to pick any layer (handy when one sits under the play controls). */
@@ -357,7 +405,6 @@ private fun SubtitlePanel(state: SplitUiState, vm: SplitViewModel) {
             Text("Shape colour", color = VsColors.TextTertiary, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 6.dp))
             Swatches(shapeColors, style.shapeColor, vm::setShapeColor)
         }
-        if (sel != null) LayerControls(state, vm)
     }
 }
 
@@ -413,7 +460,6 @@ private fun EmojiPanel(state: SplitUiState, vm: SplitViewModel) {
                 }
             }
         }
-        if (state.selectedLayer != null && state.selectedLayer !is TextLayer) LayerControls(state, vm)
     }
 }
 

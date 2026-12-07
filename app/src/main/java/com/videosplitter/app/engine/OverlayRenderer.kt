@@ -60,11 +60,17 @@ object OverlayRenderer {
      * and, unchanged, by the live preview, so what you place is what you get.
      */
     fun drawLayer(canvas: Canvas, w: Int, h: Int, layer: OverlayLayer, images: ImageSource? = null) {
+        val r = bounds(w, h, layer)
+        // Opacity applies to the whole layer (shape + text together), rotation turns it around its centre.
+        val alpha = (layer.opacity.coerceIn(0f, 1f) * 255).roundToInt()
+        val saved = if (alpha < 255) canvas.saveLayerAlpha(null, alpha) else canvas.save()
+        if (layer.rotation != 0f) canvas.rotate(layer.rotation, r.centerX, r.centerY)
         when (layer) {
             is TextLayer -> drawText(canvas, w, h, layer)
             is EmojiLayer -> drawEmoji(canvas, w, h, layer)
             is ImageLayer -> drawImage(canvas, w, h, layer, images)
         }
+        canvas.restoreToCount(saved)
     }
 
     /** Where [layer] lands in a [w] x [h] frame (for hit-testing and the selection frame). */

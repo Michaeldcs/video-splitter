@@ -1,6 +1,12 @@
 package com.videosplitter.app.ui.home
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +34,7 @@ import androidx.compose.material.icons.filled.VideoCall
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +61,7 @@ import com.videosplitter.app.ui.components.iosClickable
 import com.videosplitter.app.ui.components.rememberMultiVideoPicker
 import com.videosplitter.app.ui.components.rememberSingleVideoPicker
 import com.videosplitter.app.ui.theme.VsColors
+import kotlinx.coroutines.delay
 
 @Composable
 fun HomeScreen(
@@ -112,6 +120,18 @@ fun HomeScreen(
                 YellowChevron()
             }
 
+            // Export Queue: only while exporting; at 100% it stays ~5 s, then slides away.
+            LaunchedEffect(state.showQueueCard, state.hasActive, state.batchFinishedAt) {
+                if (state.showQueueCard && !state.hasActive && state.batchFinishedAt > 0L) {
+                    delay(5_000)
+                    vm.dismissQueueCard(state.batchFinishedAt)
+                }
+            }
+            AnimatedVisibility(
+                visible = state.showQueueCard,
+                enter = fadeIn(tween(250)) + expandVertically(tween(300)),
+                exit = fadeOut(tween(300)) + shrinkVertically(tween(350)),
+            ) {
             GlassCard(onClick = onFolders, modifier = Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ProgressRing(state.queueFraction)
@@ -131,6 +151,7 @@ fun HomeScreen(
                         Text(state.completingLine, color = VsColors.TextTertiary, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
                     }
                 }
+            }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {

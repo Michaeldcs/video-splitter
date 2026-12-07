@@ -32,3 +32,18 @@ fun shareAll(context: Context, uris: List<Uri>, mime: String) {
     }
     context.startActivity(Intent.createChooser(intent, "Share clips").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
+
+/** Share one clip (video or audio) on its own, from the share button on its row. */
+fun shareOne(context: Context, uri: Uri, mime: String, title: String = "Share clip") {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri(null, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    try {
+        context.startActivity(Intent.createChooser(intent, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, "No app can share this file", Toast.LENGTH_SHORT).show()
+    }
+}

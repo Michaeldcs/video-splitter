@@ -50,8 +50,14 @@ sealed interface OverlayLayer {
     val x: Float
     val y: Float
     val scale: Float
+    /** 0.1 (almost see-through) .. 1 (solid). */
+    val opacity: Float
+    /** Clockwise degrees around the layer's centre, -180..180. */
+    val rotation: Float
     fun moved(x: Float, y: Float): OverlayLayer
     fun scaled(scale: Float): OverlayLayer
+    fun withOpacity(opacity: Float): OverlayLayer
+    fun rotated(degrees: Float): OverlayLayer
 }
 
 data class TextLayer(
@@ -64,9 +70,13 @@ data class TextLayer(
     override val x: Float = 0.5f,
     override val y: Float = 0.82f,
     override val scale: Float = 1f,
+    override val opacity: Float = 1f,
+    override val rotation: Float = 0f,
 ) : OverlayLayer {
     override fun moved(x: Float, y: Float) = copy(x = LayerGeometry.clamp01(x), y = LayerGeometry.clamp01(y))
     override fun scaled(scale: Float) = copy(scale = LayerGeometry.clampScale(scale))
+    override fun withOpacity(opacity: Float) = copy(opacity = LayerGeometry.clampOpacity(opacity))
+    override fun rotated(degrees: Float) = copy(rotation = LayerGeometry.normalizeDegrees(degrees))
 }
 
 data class EmojiLayer(
@@ -75,9 +85,13 @@ data class EmojiLayer(
     override val x: Float = 0.85f,
     override val y: Float = 0.18f,
     override val scale: Float = 1f,
+    override val opacity: Float = 1f,
+    override val rotation: Float = 0f,
 ) : OverlayLayer {
     override fun moved(x: Float, y: Float) = copy(x = LayerGeometry.clamp01(x), y = LayerGeometry.clamp01(y))
     override fun scaled(scale: Float) = copy(scale = LayerGeometry.clampScale(scale))
+    override fun withOpacity(opacity: Float) = copy(opacity = LayerGeometry.clampOpacity(opacity))
+    override fun rotated(degrees: Float) = copy(rotation = LayerGeometry.normalizeDegrees(degrees))
 }
 
 /** A photo from the gallery or a transparent PNG logo (alpha is kept). [path] is an app-private copy. */
@@ -90,9 +104,13 @@ data class ImageLayer(
     override val x: Float = if (isLogo) 0.86f else 0.5f,
     override val y: Float = if (isLogo) 0.86f else 0.5f,
     override val scale: Float = 1f,
+    override val opacity: Float = 1f,
+    override val rotation: Float = 0f,
 ) : OverlayLayer {
     override fun moved(x: Float, y: Float) = copy(x = LayerGeometry.clamp01(x), y = LayerGeometry.clamp01(y))
     override fun scaled(scale: Float) = copy(scale = LayerGeometry.clampScale(scale))
+    override fun withOpacity(opacity: Float) = copy(opacity = LayerGeometry.clampOpacity(opacity))
+    override fun rotated(degrees: Float) = copy(rotation = LayerGeometry.normalizeDegrees(degrees))
 }
 
 data class PixelRect(val left: Float, val top: Float, val width: Float, val height: Float) {
@@ -109,6 +127,37 @@ object LayerGeometry {
 
     fun clamp01(v: Float) = v.coerceIn(0f, 1f)
     fun clampScale(v: Float) = v.coerceIn(MIN_SCALE, MAX_SCALE)
+    const val MIN_OPACITY = 0.1f
+    fun clampOpacity(v: Float) = v.coerceIn(MIN_OPACITY, 1f)
+
+    /** Any angle -> -180..180, snapped to 0/±90/180 when within 3° (easy to get it straight). */
+    fun normalizeDegrees(d: Float): Float {
+        var a = d % 360f
+        if (a > 180f) a -= 360f
+        if (a <= -180f) a += 360f
+        for (snap in floatArrayOf(-180f, -90f, 0f, 90f, 180f)) if (kotlin.math.abs(a - snap) < 3f) return if (snap == -180f) 180f else snap
+        return a
+    }
+
+    /**
+     * Hit test for a rotated layer: [px],[py] are turned back by the layer's rotation around the
+     * centre of [rect], then checked against the rect grown by [slop].
+     */
+    fun hit(rect: PixelRect, rotationDeg: Float, px: Float, py: Float, slop: Float = 0f): Boolean {
+        val (lx, ly) = rotatePoint(px, py, rect.centerX, rect.centerY, -rotationDeg)
+        return lx >= rect.left - slop && lx <= rect.right + slop && ly >= rect.top - slop && ly <= rect.bottom + slop
+    }
+
+    fun rotatePoint(x: Float, y: Float, cx: Float, cy: Float, deg: Float): Pair<Float, Float> {
+        val r = Math.toRadians(deg.toDouble())
+        val c = cos(r); val s = sin(r)
+        val dx = x - cx; val dy = y - cy
+        return (cx + dx * c - dy * s).toFloat() to (cy + dx * s + dy * c).toFloat()
+    }
+
+    /** Where the resize/rotate handle sits: the layer's bottom-right corner, turned with it. */
+    fun handlePoint(rect: PixelRect, rotationDeg: Float): Pair<Float, Float> =
+        rotatePoint(rect.right, rect.bottom, rect.centerX, rect.centerY, rotationDeg)
 
     /** Text size in px: 5.5% of the frame's short side at scale 1. */
     fun textSizePx(frameW: Int, frameH: Int, scale: Float) = min(frameW, frameH) * 0.055f * scale
@@ -275,22 +324,24 @@ object LayerCodec {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     private fun dec(s: String) = URLDecoder.decode(s, "UTF-8")
     private fun f(v: Float) = ((v * 10_000).roundToInt() / 10_000f).toString()
+    /** Opacity/rotation were added later: older saved layers simply don't have them. */
+    private fun opt(p: List<String>, i: Int, default: Float) = p.getOrNull(i)?.toFloatOrNull() ?: default
 
     fun encode(layers: List<OverlayLayer>): String = layers.joinToString("\n") { l ->
         when (l) {
             is TextLayer -> listOf("T", enc(l.id), enc(l.text), l.font.name, l.color.toString(), l.shape.name, l.shapeColor.toString(), f(l.x), f(l.y), f(l.scale))
             is EmojiLayer -> listOf("E", enc(l.id), enc(l.emoji), f(l.x), f(l.y), f(l.scale))
             is ImageLayer -> listOf("I", enc(l.id), enc(l.path), if (l.isLogo) "1" else "0", f(l.aspect), f(l.x), f(l.y), f(l.scale))
-        }.joinToString("|")
+        }.plus(listOf(f(l.opacity), f(l.rotation))).joinToString("|")
     }
 
     fun decode(s: String): List<OverlayLayer> = s.lines().filter { it.isNotBlank() }.mapNotNull { line ->
         val p = line.split('|')
         runCatching {
             when (p[0]) {
-                "T" -> TextLayer(dec(p[1]), dec(p[2]), TextFont.valueOf(p[3]), p[4].toInt(), TextShape.valueOf(p[5]), p[6].toInt(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat())
-                "E" -> EmojiLayer(dec(p[1]), dec(p[2]), p[3].toFloat(), p[4].toFloat(), p[5].toFloat())
-                "I" -> ImageLayer(dec(p[1]), dec(p[2]), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat())
+                "T" -> TextLayer(dec(p[1]), dec(p[2]), TextFont.valueOf(p[3]), p[4].toInt(), TextShape.valueOf(p[5]), p[6].toInt(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), opt(p, 10, 1f), opt(p, 11, 0f))
+                "E" -> EmojiLayer(dec(p[1]), dec(p[2]), p[3].toFloat(), p[4].toFloat(), p[5].toFloat(), opt(p, 6, 1f), opt(p, 7, 0f))
+                "I" -> ImageLayer(dec(p[1]), dec(p[2]), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat(), opt(p, 8, 1f), opt(p, 9, 0f))
                 else -> null
             }
         }.getOrNull()

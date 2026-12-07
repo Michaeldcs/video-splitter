@@ -23,6 +23,7 @@ import com.videosplitter.core.SplitPlanner
 import com.videosplitter.core.TextFont
 import com.videosplitter.core.TextLayer
 import com.videosplitter.core.TextShape
+import com.videosplitter.core.UndoHistory
 import com.videosplitter.core.VideoEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,11 +55,14 @@ data class SplitUiState(
     /** Style used for the next new text layer (last font/shape/colours picked). */
     val textStyle: TextLayer = TextLayer(id = "", text = ""),
     val importingImage: Boolean = false,
+    /** Number of overlay actions that Undo can step back. */
+    val undoSteps: Int = 0,
     val effect: VideoEffect = VideoEffect.NONE,
     val brightness: Float = 0f,
     val contrast: Float = 0f,
     val saturation: Float = 0f,
-    val tool: Tool = Tool.SUBTITLE,
+    /** Open tool panel; null = all panels closed (the default). */
+    val tool: Tool? = null,
     val exporting: Boolean = false,
     val error: String? = null,
 ) {
@@ -143,7 +147,8 @@ class SplitViewModel : ViewModel() {
     }
 
     fun select(index: Int) = _state.update { it.copy(selected = index) }
-    fun setTool(tool: Tool) = _state.update { it.copy(tool = tool) }
+    /** Tap a tool: opens its panel; tap the same tool again: closes it. */
+    fun setTool(tool: Tool) = _state.update { it.copy(tool = if (it.tool == tool) null else tool) }
 
     fun setDurationPill(seconds: Double) = _state.update { it.copy(mode = ModeType.DURATION, durationSeconds = seconds) }
     fun setMode(mode: ModeType) = _state.update { it.copy(mode = mode) }
@@ -158,19 +163,62 @@ class SplitViewModel : ViewModel() {
 
     private fun newId() = UUID.randomUUID().toString().take(8)
 
-    private fun addLayer(layer: OverlayLayer) = _state.update { it.copy(layers = it.layers + layer, selectedLayerId = layer.id) }
+    // Undo history of the layer list. Every add / remove / move / resize / edit is one step;
+    // a drag, a slider drag or typing in one text is grouped into a single step.
+    private val history = UndoHistory<List<OverlayLayer>>()
+    private var gestureCount = 0
+    private var gestureKey = "gesture:0"
 
-    private fun updateLayer(id: String?, transform: (OverlayLayer) -> OverlayLayer) = _state.update { s ->
+    /** Applies [block]; if the layers changed, the old list goes into the undo history. */
+    private fun mutate(key: String? = null, block: (SplitUiState) -> SplitUiState) {
+        val before = _state.value
+        val after = block(before)
+        if (after.layers != before.layers) history.record(before.layers, key)
+        _state.value = after.copy(undoSteps = history.size)
+    }
+
+    private fun addLayer(layer: OverlayLayer) = mutate { it.copy(layers = it.layers + layer, selectedLayerId = layer.id) }
+
+    private fun updateLayer(id: String?, key: String? = null, transform: (OverlayLayer) -> OverlayLayer) = mutate(key) { s ->
         if (id == null) s else s.copy(layers = s.layers.map { if (it.id == id) transform(it) else it })
     }
 
-    fun selectLayer(id: String?) = _state.update { it.copy(selectedLayerId = id) }
+    fun selectLayer(id: String?) {
+        history.breakGroup()
+        _state.update { it.copy(selectedLayerId = id) }
+    }
+
+    /** Undo button tap: steps back one overlay action. */
+    fun undo() = restore(history.undo())
+
+    /** Undo button long-press / "Undo all": back to the layers before the first change. */
+    fun undoAll() = restore(history.undoAll())
+
+    private fun restore(layers: List<OverlayLayer>?) {
+        if (layers == null) return
+        _state.update { s ->
+            s.copy(
+                layers = layers,
+                selectedLayerId = s.selectedLayerId?.takeIf { id -> layers.any { it.id == id } },
+                undoSteps = history.size,
+            )
+        }
+    }
+
+    /** Called when a finger lands on a layer: the whole drag/pinch becomes one undo step. */
+    fun beginLayerGesture() {
+        history.breakGroup()
+        gestureKey = "gesture:${++gestureCount}"
+    }
+
+    /** End of a slider drag. */
+    fun endLayerEdit() = history.breakGroup()
 
     /** Adds a text layer with the current style, or edits the selected one. */
     fun setText(text: String) {
         val t = text.take(140)
         val sel = _state.value.selectedText
-        if (sel != null) updateLayer(sel.id) { (it as TextLayer).copy(text = t) }
+        if (sel != null) updateLayer(sel.id, key = "text:${sel.id}") { (it as TextLayer).copy(text = t) }
         else if (t.isNotEmpty()) addLayer(_state.value.textStyle.copy(id = newId(), text = t))
     }
 
@@ -207,19 +255,48 @@ class SplitViewModel : ViewModel() {
     }
 
     /** Drag / pinch from the preview: [dx], [dy] are fractions of the frame. */
-    fun transformLayer(id: String, dx: Float, dy: Float, zoom: Float) = updateLayer(id) { l ->
-        l.moved(l.x + dx, l.y + dy).let { if (zoom != 1f) it.scaled(it.scale * zoom) else it }
+    fun transformLayer(id: String, dx: Float, dy: Float, zoom: Float, rotation: Float = 0f) = updateLayer(id, key = gestureKey) { l ->
+        l.moved(l.x + dx, l.y + dy)
+            .let { if (zoom != 1f) it.scaled(it.scale * zoom) else it }
+            .let { if (rotation != 0f) it.rotated(it.rotation + rotation) else it }
     }
 
-    fun setLayerScale(scale: Float) = updateLayer(_state.value.selectedLayerId) { it.scaled(scale) }
+    fun setLayerScale(scale: Float) = _state.value.selectedLayerId.let { id ->
+        updateLayer(id, key = "scale:$id") { it.scaled(scale) }
+    }
 
-    fun deleteSelectedLayer() = _state.update { s ->
+    fun setLayerOpacity(opacity: Float) = _state.value.selectedLayerId.let { id ->
+        updateLayer(id, key = "opacity:$id") { it.withOpacity(opacity) }
+    }
+
+    fun setLayerRotation(degrees: Float) = _state.value.selectedLayerId.let { id ->
+        updateLayer(id, key = "rotate:$id") { it.rotated(degrees) }
+    }
+
+    /** Corner handle drag: scale and turn together around the layer's centre (one undo step per drag). */
+    fun handleTransform(id: String, zoom: Float, deltaDegrees: Float) = updateLayer(id, key = gestureKey) { l ->
+        l.scaled(l.scale * zoom).rotated(l.rotation + deltaDegrees)
+    }
+
+    /** Puts a copy of the selected layer slightly offset and selects it. */
+    fun duplicateSelectedLayer() {
+        val l = _state.value.selectedLayer ?: return
+        val id = newId()
+        val copy = when (l) {
+            is TextLayer -> l.copy(id = id)
+            is EmojiLayer -> l.copy(id = id)
+            is ImageLayer -> l.copy(id = id)
+        }.moved(l.x + 0.05f, l.y + 0.05f)
+        addLayer(copy)
+    }
+
+    fun deleteSelectedLayer() = mutate { s ->
         s.copy(layers = s.layers.filterNot { it.id == s.selectedLayerId }, selectedLayerId = null)
     }
 
     /** Moves the selected layer to the top of the stack. */
-    fun bringToFront() = _state.update { s ->
-        val l = s.selectedLayer ?: return@update s
+    fun bringToFront() = mutate { s ->
+        val l = s.selectedLayer ?: return@mutate s
         s.copy(layers = s.layers.filterNot { it.id == l.id } + l)
     }
 
