@@ -70,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -344,7 +345,6 @@ fun SplitScreen(
                 }
                 GlassPill("✂ Dividir", false, Modifier.fillMaxWidth()) { vm.cutHere(controller.positionUs) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassPill("✂️ Aparar", state.cutSelected && state.mode == ModeType.TRIM, Modifier.weight(1f)) { vm.trimMode() }
                     GlassPill("✨ Efeitos", state.tool == Tool.EFFECTS, Modifier.weight(1f)) { showTools = true; vm.setTool(Tool.EFFECTS) }
                     GlassPill(if (state.hideAllPlus) "Mostrar os +" else "🗑 Remover todos os +", state.hideAllPlus, Modifier.weight(1.4f)) { vm.toggleHideAllPlus() }
                 }
@@ -989,6 +989,7 @@ private fun EmojiPanel(state: SplitUiState, vm: SplitViewModel) {
 
 @Composable
 private fun EffectsPanel(state: SplitUiState, vm: SplitViewModel) {
+  Column {
     val v = state.current
     var tab by remember { mutableStateOf(0) } // 0 filtros, 1 animações
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -997,8 +998,7 @@ private fun EffectsPanel(state: SplitUiState, vm: SplitViewModel) {
     }
     if (tab == 1) {
         VideoAnimPanel(state, vm)
-        return
-    }
+    } else {
     Spacer(Modifier.height(10.dp))
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         VideoEffect.entries.forEach { e ->
@@ -1013,6 +1013,8 @@ private fun EffectsPanel(state: SplitUiState, vm: SplitViewModel) {
             }
         }
     }
+    }
+  }
 }
 
 @Composable
