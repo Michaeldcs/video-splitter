@@ -242,6 +242,7 @@ class SplitViewModel : ViewModel() {
     }
 
     fun select(index: Int) = _state.update { it.copy(selected = index) }
+    fun closeTool() = _state.update { it.copy(tool = null) }
     /** Tap a tool: opens its panel; tap the same tool again: closes it. */
     fun setTool(tool: Tool) {
         val opening = _state.value.tool != tool
@@ -323,19 +324,74 @@ class SplitViewModel : ViewModel() {
         _state.update { it.copy(selectedLayerId = id) }
     }
 
-    /** Undo: first deleted parts (bring back), then overlay actions. */
+    // Unified undo/redo snapshot of everything editable.
+    private data class Snap(
+        val layers: List<OverlayLayer>, val insertions: Map<String, List<TimelineInsertion>>,
+        val deletedParts: Map<String, Set<Int>>, val selections: Map<String, PerVideoSelection>,
+        val mode: ModeType, val cutSelected: Boolean, val durationSeconds: Double,
+        val effect: VideoEffect, val videoAnim: com.videosplitter.core.VideoAnim,
+        val dismissedPlus: Map<String, Set<Int>>, val hideAllPlus: Boolean,
+    )
+    private fun snapOf(s: SplitUiState) = Snap(
+        s.layers, s.insertions, s.deletedParts, s.selections, s.mode, s.cutSelected,
+        s.durationSeconds, s.effect, s.videoAnim, s.dismissedPlus, s.hideAllPlus,
+    )
+    private val snapUndo = ArrayDeque<Snap>()
+    private val snapRedo = ArrayDeque<Snap>()
+    private var restoring = false
+    private var lastSnap: Snap? = null
+    private var lastSnapAt = 0L
+
+    init {
+        viewModelScope.launch {
+            _state.collect { s ->
+                if (restoring || s.videos.isEmpty()) { lastSnap = snapOf(s); return@collect }
+                val cur = snapOf(s)
+                val prev = lastSnap
+                if (prev != null && prev != cur) {
+                    val now = System.currentTimeMillis()
+                    // Group rapid changes (drag/slider/typing) into one step.
+                    if (now - lastSnapAt > 700 || snapUndo.isEmpty()) {
+                        snapUndo.addLast(prev)
+                        if (snapUndo.size > 60) snapUndo.removeFirst()
+                        snapRedo.clear()
+                    }
+                    lastSnapAt = now
+                }
+                lastSnap = cur
+            }
+        }
+    }
+
+    private fun applySnap(snap: Snap) {
+        restoring = true
+        _state.update { s ->
+            s.copy(
+                layers = snap.layers, insertions = snap.insertions,
+                deletedParts = snap.deletedParts, selections = snap.selections,
+                mode = snap.mode, cutSelected = snap.cutSelected,
+                durationSeconds = snap.durationSeconds, effect = snap.effect,
+                videoAnim = snap.videoAnim, dismissedPlus = snap.dismissedPlus,
+                hideAllPlus = snap.hideAllPlus, selectedPart = null, selectedLayerId = null,
+            )
+        }
+        lastSnap = snap
+        restoring = false
+    }
+
+    /** ↩ removes the last thing done, one by one. ↪ brings it back. */
     fun undo() {
-        if (editUndo.isNotEmpty()) {
-            editRedo.addLast(_state.value.deletedParts)
-            _state.update { it.copy(deletedParts = editUndo.removeLast(), selectedPart = null) }
-        } else restore(history.undo(_state.value.layers))
+        if (snapUndo.isNotEmpty()) {
+            snapRedo.addLast(snapOf(_state.value))
+            applySnap(snapUndo.removeLast())
+        }
     }
 
     fun redo() {
-        if (editRedo.isNotEmpty()) {
-            editUndo.addLast(_state.value.deletedParts)
-            _state.update { it.copy(deletedParts = editRedo.removeLast(), selectedPart = null) }
-        } else restore(history.redo(_state.value.layers))
+        if (snapRedo.isNotEmpty()) {
+            snapUndo.addLast(snapOf(_state.value))
+            applySnap(snapRedo.removeLast())
+        }
     }
 
     /** Undo button long-press / "Undo all": back to the layers before the first change. */

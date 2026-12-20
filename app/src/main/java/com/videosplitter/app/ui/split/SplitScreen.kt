@@ -220,7 +220,10 @@ fun SplitScreen(
                 exit = fadeOut(tween(160)) + shrinkVertically(tween(220)),
             ) { LayerEditorCard(state, vm) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassPill("✨ Ferramentas", showTools, Modifier.weight(1f)) { showTools = !showTools }
+                GlassPill("✨ Ferramentas", showTools, Modifier.weight(1f)) {
+                    showTools = !showTools
+                    if (!showTools) vm.closeTool()
+                }
                 GlassPill("📁 Arquivos", true, Modifier.weight(1.1f)) { filePicker.launch(VideoFileTypes) }
             }
             VideoStrip(
