@@ -184,7 +184,7 @@ class TranscodeEngine(private val context: Context) {
                     OverlayRenderer.render(size.width, size.height, r.overlay, elapsedUs = elapsedUs)
                 }
             } else if (timedSeconds.isEmpty()) {
-                val bitmap = OverlayRenderer.render(size.width, size.height, r.overlay, baseLayers(size, r.overlay))
+                val bitmap = OverlayRenderer.render(size.width, size.height, r.overlay)
                 BitmapOverlay.createStaticBitmapOverlay(bitmap)
             } else {
                 // One pre-rendered bitmap per visibility segment: at each chosen second,
