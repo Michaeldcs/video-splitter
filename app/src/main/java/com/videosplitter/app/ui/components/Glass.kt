@@ -195,7 +195,7 @@ fun YellowButton(text: String, modifier: Modifier = Modifier, enabled: Boolean =
     Box(
         modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .height(52.dp)
             .drawBehind {
                 if (enabled) {
                     drawRoundRect(

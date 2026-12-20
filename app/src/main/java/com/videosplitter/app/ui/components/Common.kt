@@ -67,7 +67,7 @@ fun TopBar(
             )
         }
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, color = VsColors.Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = VsColors.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, color = VsColors.TextTertiary, fontSize = 14.sp, maxLines = 1)
         }
         Box(Modifier.align(Alignment.CenterEnd)) {
