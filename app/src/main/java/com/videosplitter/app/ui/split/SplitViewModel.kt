@@ -164,6 +164,58 @@ class SplitViewModel : ViewModel() {
         val pending = AppGraph.pendingSelection.value
         AppGraph.pendingSelection.value = emptyList()
         if (pending.isNotEmpty()) addVideos(pending)
+        AppGraph.pendingDraft.value?.let { d ->
+            AppGraph.pendingDraft.value = null
+            loadDraft(d)
+        }
+    }
+
+    /** Salvar como rascunho: cortes, partes apagadas e inserções ficam guardados. */
+    fun saveDraft(): Boolean {
+        val s = _state.value
+        val v = s.current ?: return false
+        val points = if (s.mode == ModeType.CUSTOM_POINTS) s.selectionFor(v).customPointsUs
+            else s.plansFor(v).map { it.startUs }.filter { it > 0 }
+        com.videosplitter.app.data.Drafts.save(
+            AppGraph.appContext,
+            com.videosplitter.app.data.Draft(
+                id = System.currentTimeMillis(), timeMs = System.currentTimeMillis(),
+                uri = v.uri.toString(), title = v.displayName.ifBlank { "Vídeo" },
+                pointsUs = points, deleted = s.deletedFor(v),
+                insertions = s.insertionsFor(v).joinToString(";") { it.encode() },
+                durationSeconds = s.durationSeconds,
+            ),
+        )
+        return true
+    }
+
+    fun loadDraft(d: com.videosplitter.app.data.Draft) {
+        val uri = Uri.parse(d.uri)
+        viewModelScope.launch {
+            val info = withContext(Dispatchers.IO) { VideoProbe.probe(AppGraph.appContext, uri) }
+            if (info.durationUs <= 0) return@launch
+            val ins = d.insertions.split(";").filter { it.isNotBlank() }.mapNotNull { part ->
+                val p = part.split("|", limit = 3)
+                if (p.size < 3) null else TimelineInsertion(
+                    afterPart = p[0].toIntOrNull() ?: return@mapNotNull null,
+                    uri = if (p[1] == "TEXT") "" else p[2],
+                    isVideo = p[1] == "VIDEO",
+                    text = if (p[1] == "TEXT") p[2] else "",
+                )
+            }
+            _state.update { s ->
+                s.copy(
+                    videos = listOf(info), selected = 0,
+                    mode = ModeType.CUSTOM_POINTS, cutSelected = d.pointsUs.isNotEmpty(),
+                    durationSeconds = d.durationSeconds,
+                    selections = mapOf(d.uri to PerVideoSelection(
+                        rangeStartUs = 0, rangeEndUs = info.durationUs, customPointsUs = d.pointsUs,
+                    )),
+                    deletedParts = mapOf(d.uri to d.deleted),
+                    insertions = mapOf(d.uri to ins),
+                )
+            }
+        }
     }
 
     fun addVideos(uris: List<Uri>) {

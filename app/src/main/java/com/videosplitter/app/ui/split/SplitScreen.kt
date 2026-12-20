@@ -146,6 +146,27 @@ fun SplitScreen(
     var plusAfterPart by remember { mutableStateOf<Int?>(null) }
     var textInsertAfter by remember { mutableStateOf<Int?>(null) }
     var showTools by remember { mutableStateOf(false) }
+    var showLeaveDialog by remember { mutableStateOf(false) }
+    // Back / sair: pergunta antes, pra não perder a edição sem querer.
+    androidx.activity.compose.BackHandler { if (state.videos.isNotEmpty()) showLeaveDialog = true else onBack() }
+    if (showLeaveDialog) {
+        AlertDialog(
+            onDismissRequest = { showLeaveDialog = false },
+            title = { Text("Sair da edição?") },
+            text = { Text("Salvar como rascunho guarda os cortes pra continuar depois, em Rascunhos na tela inicial.") },
+            confirmButton = {
+                TextButton(onClick = { vm.saveDraft(); showLeaveDialog = false; onBack() }) {
+                    Text("💾 Salvar como rascunho")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { showLeaveDialog = false }) { Text("Continuar editando") }
+                    TextButton(onClick = { showLeaveDialog = false; onBack() }) { Text("Voltar sem salvar") }
+                }
+            },
+        )
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     fun persist(uri: android.net.Uri) {
         runCatching {
@@ -455,7 +476,9 @@ fun SplitScreen(
                 },
                 enabled = state.videos.isNotEmpty() && !state.exporting && state.totalClips > 0,
             ) { gate { vm.export(onExported) } }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TextAction("Cancel", onClick = onBack) }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                TextAction("Cancel", onClick = { if (state.videos.isNotEmpty()) showLeaveDialog = true else onBack() })
+            }
             Spacer(Modifier.height(12.dp))
         }
     }

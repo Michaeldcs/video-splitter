@@ -181,6 +181,53 @@ fun HomeScreen(
             }
             }
 
+            // Rascunhos salvos
+            val draftContext = androidx.compose.ui.platform.LocalContext.current
+            var drafts by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(com.videosplitter.app.data.Drafts.list(draftContext))
+            }
+            if (drafts.isNotEmpty()) {
+                Text("📝 Rascunhos", color = VsColors.Text, fontSize = 19.sp, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+                drafts.forEach { d ->
+                    GlassCard(onClick = {
+                        AppGraph.pendingDraft.value = d
+                        onSplit()
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(d.title, color = VsColors.Text, fontSize = 16.sp, maxLines = 1)
+                                Text(
+                                    "${d.pointsUs.size + 1} partes • " +
+                                        java.text.SimpleDateFormat("dd/MM HH:mm").format(java.util.Date(d.timeMs)),
+                                    color = VsColors.TextTertiary, fontSize = 13.sp,
+                                )
+                            }
+                            Text("▶ Abrir", color = VsColors.Yellow, fontSize = 14.sp)
+                            Spacer(Modifier.width(14.dp))
+                            Text(
+                                "↗ Compartilhar", color = VsColors.Text, fontSize = 14.sp,
+                                modifier = Modifier.iosClickable {
+                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "video/*"
+                                        putExtra(android.content.Intent.EXTRA_STREAM, Uri.parse(d.uri))
+                                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    draftContext.startActivity(android.content.Intent.createChooser(send, "Compartilhar"))
+                                },
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Text(
+                                "🗑 Deletar", color = Color(0xFFFF453A), fontSize = 14.sp,
+                                modifier = Modifier.iosClickable {
+                                    com.videosplitter.app.data.Drafts.delete(draftContext, d.id)
+                                    drafts = com.videosplitter.app.data.Drafts.list(draftContext)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                 Text("All Projects & Folders", color = VsColors.Text, fontSize = 19.sp, modifier = Modifier.weight(1f).padding(start = 4.dp))
                 Row(

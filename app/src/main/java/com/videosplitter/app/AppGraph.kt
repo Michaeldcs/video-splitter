@@ -16,6 +16,7 @@ object AppGraph {
 
     /** Videos picked on Home (or shared from another app), handed to the Split / Audio screens. */
     val pendingSelection = MutableStateFlow<List<Uri>>(emptyList())
+    val pendingDraft = MutableStateFlow<com.videosplitter.app.data.Draft?>(null)
 
     /** True when videos were shared into the app from another app: open the Split screen. */
     val sharedIntoApp = MutableStateFlow(false)
