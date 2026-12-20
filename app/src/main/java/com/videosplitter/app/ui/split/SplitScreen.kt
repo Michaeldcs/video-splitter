@@ -778,6 +778,7 @@ private fun StyledTextPreview(style: TextLayer, rawText: String) {
                 Text(
                     shown, fontFamily = composeFont(style.font), fontSize = 34.sp, maxLines = 2,
                     style = TextStyle(
+                        paragraphStyle = androidx.compose.ui.text.ParagraphStyle(),
                         spanStyle = androidx.compose.ui.text.SpanStyle(
                             color = Color(style.fx.outline),
                             drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 7f),
@@ -788,6 +789,7 @@ private fun StyledTextPreview(style: TextLayer, rawText: String) {
             Text(
                 shown, fontFamily = composeFont(style.font), fontSize = 34.sp, maxLines = 2,
                 style = TextStyle(
+                    paragraphStyle = androidx.compose.ui.text.ParagraphStyle(),
                     spanStyle = androidx.compose.ui.text.SpanStyle(
                     brush = brush,
                     color = if (brush == null) Color(style.color) else Color.Unspecified,
