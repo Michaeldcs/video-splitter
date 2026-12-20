@@ -149,6 +149,15 @@ fun SplitScreen(
     var showLeaveDialog by remember { mutableStateOf(false) }
     // Back / sair: pergunta antes, pra não perder a edição sem querer.
     androidx.activity.compose.BackHandler { if (state.videos.isNotEmpty()) showLeaveDialog = true else onBack() }
+    // Fechou o app do nada: salva rascunho automaticamente.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) vm.saveDraft()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     if (showLeaveDialog) {
         Dialog(onDismissRequest = { showLeaveDialog = false }) {
             var shown by remember { mutableStateOf(false) }
