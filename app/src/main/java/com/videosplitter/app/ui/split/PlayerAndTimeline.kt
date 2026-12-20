@@ -488,6 +488,7 @@ private fun LayerOverlay(
                 // Timed text/number: visible only in the first chosen seconds of the current clip.
                 // The selected layer stays visible so it can still be dragged/edited.
                 val pos = controller.positionUs
+                val clipNo = state.selectedPart ?: state.currentPlans.firstOrNull { plan -> plan.ranges.any { pos in it.startUs until it.endUs } }?.index ?: 1
                 var elapsedInClip = 0L
                 for (plan in state.currentPlans) {
                     var acc = 0L
@@ -500,10 +501,10 @@ private fun LayerOverlay(
                 }
                 state.layers.forEach { layer ->
                     if (layer.id == selectedId || OverlayRenderer.visibleAt(layer, elapsedInClip)) {
-                        runCatching { OverlayRenderer.drawLayer(nc, frameW, frameH, layer, images) }
+                        runCatching { OverlayRenderer.drawLayer(nc, frameW, frameH, layer, images, clipNumber = clipNo) }
                     }
                 }
-                if (counter) OverlayRenderer.drawCounter(nc, frameW, frameH, 1)
+                if (counter) OverlayRenderer.drawCounter(nc, frameW, frameH, clipNo)
                 nc.restore()
             }
             state.layers.firstOrNull { it.id == selectedId }?.let { l ->
