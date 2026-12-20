@@ -774,12 +774,16 @@ private fun StyledTextPreview(style: TextLayer, rawText: String) {
                 androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(style.color), Color(style.fx.gradientTo)))
             } else null
             // Outline pass behind, glow via shadow, then the fill.
+            val shadow = when {
+                style.fx.glow != 0 -> androidx.compose.ui.graphics.Shadow(Color(style.fx.glow), blurRadius = 26f)
+                style.fx.shadow -> androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.8f), offset = androidx.compose.ui.geometry.Offset(2f, 4f), blurRadius = 8f)
+                else -> null
+            }
             if (style.fx.outline != 0) {
                 Text(
                     shown, fontFamily = composeFont(style.font), fontSize = 34.sp, maxLines = 2,
-                    style = TextStyle(
-                        paragraphStyle = androidx.compose.ui.text.ParagraphStyle(),
-                        spanStyle = androidx.compose.ui.text.SpanStyle(
+                    style = TextStyle.Default.merge(
+                        androidx.compose.ui.text.SpanStyle(
                             color = Color(style.fx.outline),
                             drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 7f),
                         ),
@@ -788,17 +792,9 @@ private fun StyledTextPreview(style: TextLayer, rawText: String) {
             }
             Text(
                 shown, fontFamily = composeFont(style.font), fontSize = 34.sp, maxLines = 2,
-                style = TextStyle(
-                    paragraphStyle = androidx.compose.ui.text.ParagraphStyle(),
-                    spanStyle = androidx.compose.ui.text.SpanStyle(
-                    brush = brush,
-                    color = if (brush == null) Color(style.color) else Color.Unspecified,
-                    shadow = when {
-                        style.fx.glow != 0 -> androidx.compose.ui.graphics.Shadow(Color(style.fx.glow), blurRadius = 26f)
-                        style.fx.shadow -> androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.8f), offset = androidx.compose.ui.geometry.Offset(2f, 4f), blurRadius = 8f)
-                        else -> null
-                    },
-                    ),
+                style = TextStyle.Default.merge(
+                    if (brush != null) androidx.compose.ui.text.SpanStyle(brush = brush, shadow = shadow)
+                    else androidx.compose.ui.text.SpanStyle(color = Color(style.color), shadow = shadow),
                 ),
             )
         }
