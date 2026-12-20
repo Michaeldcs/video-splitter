@@ -680,7 +680,7 @@ fun Filmstrip(
     onDivide: () -> Unit = {},
     onJoinAt: (Long) -> Unit = {},
 ) {
-    var zoom by remember(video.uri) { mutableFloatStateOf(1f) }
+    var zoom by remember(video.uri) { mutableFloatStateOf(0.7f) }
     var jump by remember(video.uri) { mutableStateOf(0) } // +n = go to end, -n = go to start
     Column {
         Row(
@@ -688,7 +688,7 @@ fun Filmstrip(
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassPill("⏮ Início", false) {
+            GlassPill("Início", false) {
                 if (zoom < 1f) zoom = 1f
                 controller.seekTo(0L)
                 jump = if (jump < 0) jump - 1 else -1
@@ -700,7 +700,7 @@ fun Filmstrip(
             )
             GlassPill("+", false) { zoom = (zoom * 1.6f).coerceAtMost(16f) }
             GlassPill("✂ Dividir", true, Modifier.weight(1f)) { onDivide() }
-            GlassPill("Fim ⏭", false) {
+            GlassPill("Fim", false) {
                 if (zoom < 1f) zoom = 1f
                 controller.seekTo((video.durationUs - 1_000_000L).coerceAtLeast(0L))
                 jump = if (jump > 0) jump + 1 else 1

@@ -221,7 +221,6 @@ fun SplitScreen(
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(
             title = "Video Splitter",
-            onBack = { if (state.videos.isNotEmpty()) showLeaveDialog = true else onBack() },
             onSettings = onSettings,
             trailing = {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -229,6 +228,8 @@ fun SplitScreen(
                         modifier = Modifier.iosClickable { vm.undo() }.padding(horizontal = 6.dp))
                     Text("↪", color = VsColors.Text, fontSize = 22.sp,
                         modifier = Modifier.iosClickable { vm.redo() }.padding(horizontal = 6.dp))
+                    Text("⚙", color = VsColors.Text, fontSize = 22.sp,
+                        modifier = Modifier.iosClickable { onSettings() }.padding(horizontal = 6.dp))
                 }
             },
         )
@@ -373,13 +374,11 @@ fun SplitScreen(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Batch Queue (${state.videos.size})", color = VsColors.TextTertiary, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(start = 4.dp))
-                Row(
-                    Modifier.iosClickable { showOptions = true }.glass(RoundedCornerShape(50)).padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("${state.modeLabel} • ${state.resolution.label}", color = VsColors.Text, fontSize = 13.sp)
-                    Icon(Icons.Filled.ExpandMore, null, tint = VsColors.Yellow, modifier = Modifier.size(20.dp))
-                }
+                Text(
+                    "${state.modeLabel} • ${state.resolution.label} ▼",
+                    color = VsColors.TextSecondary, fontSize = 13.sp,
+                    modifier = Modifier.iosClickable { showOptions = true }.padding(6.dp),
+                )
             }
             state.error?.let {
                 Text(it, color = VsColors.Danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp).iosClickable(haptic = false) { vm.clearError() })

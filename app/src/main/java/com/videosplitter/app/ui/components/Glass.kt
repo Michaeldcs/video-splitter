@@ -241,14 +241,14 @@ fun GlassPill(
     val scale by animateFloatAsState(if (selected) 1.04f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "pillScale")
     // 3D button: raised body, light from above, thick darker bottom edge, soft shadow.
     val body = if (selected) {
-        Brush.verticalGradient(listOf(Color(0xFFFFE97A), VsColors.Yellow, Color(0xFFE0A800)))
+        Brush.verticalGradient(listOf(Color(0xFFFFC400), Color(0xFFFFC400)))
     } else {
-        Brush.verticalGradient(listOf(Color(0xFF4A505C), Color(0xFF2E333D), Color(0xFF1B1F27)))
+        Brush.verticalGradient(listOf(Color(0xFF2A2C31), Color(0xFF2A2C31)))
     }
     Column(
         modifier
             .scale(scale)
-            .shadow(if (selected) 10.dp else 7.dp, RoundedCornerShape(50), clip = false)
+            .border(1.dp, Color(0xFF3A3C42), RoundedCornerShape(50))
             .iosClickable(onClick = onClick)
             .clip(RoundedCornerShape(50))
             .background(body)
@@ -272,7 +272,7 @@ fun GlassPill(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(text, color = fg, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+        Text(text, color = fg, fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
         if (subtitle != null) Text(subtitle, color = fg.copy(alpha = 0.75f), fontSize = 11.sp, maxLines = 1)
     }
 }
