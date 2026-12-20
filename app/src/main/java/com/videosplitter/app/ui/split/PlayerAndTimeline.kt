@@ -784,6 +784,12 @@ private fun MarkerStrip(
                                     },
                                     onLongPress = { o -> onLong(startUs + (o.x * usPerPx).toLong()) },
                                 )
+                            }
+                            .pointerInput(startUs, usPerPx) {
+                                detectDragGestures { change, _ ->
+                                    change.consume()
+                                    controller.seekTo((startUs + (change.position.x * usPerPx).toLong()).coerceIn(0, duration))
+                                }
                             },
                     ) {
                         val inDeleted = plans.any {

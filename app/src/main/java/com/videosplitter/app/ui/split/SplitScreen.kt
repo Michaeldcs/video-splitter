@@ -345,6 +345,7 @@ fun SplitScreen(
                 }
                 GlassPill("✂ Dividir", false, Modifier.fillMaxWidth()) { vm.cutHere(controller.positionUs) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassPill("✂️ Aparar", state.cutSelected && state.mode == ModeType.TRIM, Modifier.weight(1f)) { vm.trimMode() }
                     GlassPill("✨ Efeitos", state.tool == Tool.EFFECTS, Modifier.weight(1f)) { showTools = true; vm.setTool(Tool.EFFECTS) }
                     GlassPill(if (state.hideAllPlus) "Mostrar os +" else "🗑 Remover todos os +", state.hideAllPlus, Modifier.weight(1.4f)) { vm.toggleHideAllPlus() }
                 }
