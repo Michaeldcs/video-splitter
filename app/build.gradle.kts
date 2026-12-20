@@ -13,8 +13,8 @@ android {
         applicationId = "com.videosplitter.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.0.20-rev24"
+        versionCode = 24
+        versionName = "1.0.21-rev25"
         vectorDrawables { useSupportLibrary = true }
     }
 

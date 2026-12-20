@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -278,8 +279,8 @@ fun SplitScreen(
                                         when { ins.isText -> "✏️ Texto"; ins.isVideo -> "🎬 Vídeo"; else -> "🖼 Foto" },
                                         color = VsColors.Text, fontSize = 13.sp, maxLines = 1,
                                     )
-                                    Text(
-                                        if (ins.isText) ins.text else "inserido no meio",
+                                    if (ins.isText) Text(
+                                        ins.text,
                                         color = VsColors.TextSecondary, fontSize = 11.sp, maxLines = 1,
                                     )
                                     Text(
@@ -339,20 +340,6 @@ fun SplitScreen(
                             color = VsColors.Text, fontSize = 14.sp, modifier = Modifier.weight(1f),
                         )
                         GlassPill("🗑 Apagar este pedaço", true) { vm.deleteRangeSegment() }
-                    }
-                }
-                // Media inserted between parts, with trash to remove each one.
-                state.insertionsFor(v).forEach { ins ->
-                    Row(
-                        Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            "${when { ins.isText -> "✏️ Texto"; ins.isVideo -> "🎬 Vídeo"; else -> "🖼 Foto" }} inserido depois da parte ${ins.afterPart}",
-                            color = VsColors.Text, fontSize = 14.sp, modifier = Modifier.weight(1f),
-                        )
-                        GlassPill("🗑 Tirar", false) { vm.removeInsertion(ins) }
                     }
                 }
                 GlassPill("✂ Dividir", false, Modifier.fillMaxWidth()) { vm.cutHere(controller.positionUs) }
@@ -1216,7 +1203,18 @@ private fun CollageScreen(onCancel: () -> Unit, onInsert: (String, android.net.U
     // Draggable offsets for title, subtitle and each sticker.
     var titleOff by remember { mutableStateOf(androidx.compose.ui.geometry.Offset(0f, 0f)) }
     var subOff by remember { mutableStateOf(androidx.compose.ui.geometry.Offset(0f, 0f)) }
+    var titleScale by remember { mutableFloatStateOf(1f) }
+    var subScale by remember { mutableFloatStateOf(1f) }
+    var videoOff by remember { mutableStateOf(androidx.compose.ui.geometry.Offset(0f, 0f)) }
+    var videoScale by remember { mutableFloatStateOf(1f) }
     val stickerOffs = remember { mutableStateListOf<androidx.compose.ui.geometry.Offset>() }
+    val stickerScales = remember { mutableStateListOf<Float>() }
+    var drawing by remember { mutableStateOf(false) }
+    val strokes = remember { mutableStateListOf<List<androidx.compose.ui.geometry.Offset>>() }
+    // Items can never be lost outside the board.
+    fun clampOff(o: androidx.compose.ui.geometry.Offset) = androidx.compose.ui.geometry.Offset(
+        o.x.coerceIn(-150f, 150f), o.y.coerceIn(-190f, 190f),
+    )
     val transition = rememberInfiniteTransition(label = "collageAnim")
     val phase by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
@@ -1262,9 +1260,12 @@ private fun CollageScreen(onCancel: () -> Unit, onInsert: (String, android.net.U
                         color = color, fontFamily = composeFont(font), fontSize = 34.sp, maxLines = 2,
                         modifier = Modifier
                             .offset(x = titleOff.x.dp, y = (titleOff.y + animY).dp)
-                            .graphicsLayer(scaleX = animScale, scaleY = animScale, alpha = animAlpha)
+                            .graphicsLayer(scaleX = animScale * titleScale, scaleY = animScale * titleScale, alpha = animAlpha)
                             .pointerInput(Unit) {
-                                detectDragGestures { change, drag -> change.consume(); titleOff += drag }
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    titleOff = clampOff(titleOff + pan)
+                                    titleScale = (titleScale * zoom).coerceIn(0.4f, 3f)
+                                }
                             },
                     )
                     Text(
@@ -1272,20 +1273,37 @@ private fun CollageScreen(onCancel: () -> Unit, onInsert: (String, android.net.U
                         color = Color(0xFF5A4632), fontSize = 15.sp, maxLines = 2,
                         modifier = Modifier
                             .offset(x = subOff.x.dp, y = subOff.y.dp)
+                            .graphicsLayer(scaleX = subScale, scaleY = subScale)
                             .clip(RoundedCornerShape(6.dp)).background(Color(0xFFEADFC8))
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                             .pointerInput(Unit) {
-                                detectDragGestures { change, drag -> change.consume(); subOff += drag }
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    subOff = clampOff(subOff + pan)
+                                    subScale = (subScale * zoom).coerceIn(0.4f, 3f)
+                                }
                             },
                     )
                     if (videoUri != null) {
                         Box(
-                            Modifier.fillMaxWidth(0.86f).height(150.dp).clip(RoundedCornerShape(14.dp))
+                            Modifier.fillMaxWidth(0.86f).height(150.dp)
+                                .offset(x = videoOff.x.dp, y = videoOff.y.dp)
+                                .graphicsLayer(scaleX = videoScale, scaleY = videoScale)
+                                .clip(RoundedCornerShape(14.dp))
                                 .border(3.dp, Color.White, RoundedCornerShape(14.dp))
-                                .iosClickable { videoMenu = true },
+                                .pointerInput(Unit) {
+                                    detectTransformGestures { _, pan, zoom, _ ->
+                                        videoOff = clampOff(videoOff + pan)
+                                        videoScale = (videoScale * zoom).coerceIn(0.35f, 2.5f)
+                                    }
+                                },
                         ) {
                             VideoFrame(videoUri, 1_000_000, Modifier.fillMaxSize(), widthPx = 480)
-                            Text("🎬", fontSize = 20.sp, modifier = Modifier.align(Alignment.TopStart).padding(8.dp))
+                            Text(
+                                "🎬", fontSize = 20.sp,
+                                modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                                    .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
+                                    .iosClickable { videoMenu = !videoMenu }.padding(6.dp),
+                            )
                         }
                         if (videoMenu) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1299,22 +1317,61 @@ private fun CollageScreen(onCancel: () -> Unit, onInsert: (String, android.net.U
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         stickers.forEachIndexed { i, st ->
                             while (stickerOffs.size <= i) stickerOffs.add(androidx.compose.ui.geometry.Offset(0f, 0f))
+                            while (stickerScales.size <= i) stickerScales.add(1f)
                             Text(
                                 st, fontSize = 30.sp,
                                 modifier = Modifier
                                     .offset(x = stickerOffs[i].x.dp, y = (stickerOffs[i].y + animY).dp)
-                                    .graphicsLayer(scaleX = animScale, scaleY = animScale, alpha = animAlpha)
+                                    .graphicsLayer(
+                                        scaleX = animScale * stickerScales[i],
+                                        scaleY = animScale * stickerScales[i], alpha = animAlpha,
+                                    )
                                     .pointerInput(i) {
-                                        detectDragGestures { change, drag ->
-                                            change.consume(); stickerOffs[i] = stickerOffs[i] + drag
+                                        detectTransformGestures { _, pan, zoom, _ ->
+                                            stickerOffs[i] = clampOff(stickerOffs[i] + pan)
+                                            stickerScales[i] = (stickerScales[i] * zoom).coerceIn(0.3f, 4f)
                                         }
                                     },
                             )
                         }
                     }
                 }
+                // Freehand drawing layer (Desenhar): finger draws, colour = chosen colour.
+                Canvas(
+                    Modifier.fillMaxSize().then(
+                        if (drawing) Modifier.pointerInput(color) {
+                            detectDragGestures(
+                                onDragStart = { strokes.add(listOf(it)) },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    val last = strokes.lastOrNull()
+                                    if (last != null) strokes[strokes.lastIndex] = last + change.position
+                                },
+                            )
+                        } else Modifier,
+                    ),
+                ) {
+                    strokes.forEach { line ->
+                        for (i in 1 until line.size) {
+                            drawLine(color, line[i - 1], line[i], strokeWidth = 7f,
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        }
+                    }
+                }
             }
-            Text("Arraste os itens para organizar no quadro", color = VsColors.TextTertiary, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (drawing) "Desenhando no quadro com o dedo…" else "Arraste e faça pinça nos itens pra aumentar/diminuir",
+                    color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.weight(1f),
+                )
+                GlassPill("↩ Trazer de volta", false) {
+                    titleOff = androidx.compose.ui.geometry.Offset.Zero
+                    subOff = androidx.compose.ui.geometry.Offset.Zero
+                    videoOff = androidx.compose.ui.geometry.Offset.Zero
+                    titleScale = 1f; subScale = 1f; videoScale = 1f
+                    for (i in stickerOffs.indices) { stickerOffs[i] = androidx.compose.ui.geometry.Offset.Zero; stickerScales[i] = 1f }
+                }
+            }
             // Controls below the board.
             OutlinedTextField(
                 value = title, onValueChange = { title = it }, label = { Text("Aa Texto (título)") },
@@ -1358,7 +1415,8 @@ private fun CollageScreen(onCancel: () -> Unit, onInsert: (String, android.net.U
                 GlassPill("🎬 +Vídeo no quadro", videoUri != null) {
                     videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                 }
-                GlassPill("✏️ Desenhar", false) { stickers = stickers + "〰️" }
+                GlassPill("✏️ Desenhar", drawing) { drawing = !drawing }
+                if (strokes.isNotEmpty()) GlassPill("🗑 Apagar desenho", false) { strokes.clear() }
                 GlassPill("❤️ Corações", false) { stickers = stickers + listOf("❤️", "💖") }
             }
             SectionLabel("Animar")

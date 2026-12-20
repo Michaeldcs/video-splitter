@@ -257,25 +257,30 @@ fun VideoPreview(
             // Inserted photo/video/text shows in the preview when playback reaches its point.
             val activeInsertion = state.insertionsFor(video).firstOrNull { ins ->
                 val boundary = state.currentPlans.firstOrNull { it.index == ins.afterPart }?.endUs
-                boundary != null && controller.positionUs in boundary until boundary + 2_500_000
+                    ?: state.currentPlans.getOrNull(ins.afterPart - 1)?.endUs
+                boundary != null && controller.positionUs >= boundary - 200_000 &&
+                    controller.positionUs < boundary + 3_000_000
             }
             if (activeInsertion != null) {
+                // Full screen, original size/aspect (vertical stays vertical), no label.
                 Box(
-                    Modifier.align(Alignment.Center).fillMaxWidth(0.72f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFFF7F1E6))
-                        .border(3.dp, VsColors.Yellow, RoundedCornerShape(16.dp))
-                        .padding(12.dp),
+                    Modifier.fillMaxSize().background(Color.Black),
                     contentAlignment = Alignment.Center,
                 ) {
                     when {
-                        activeInsertion.isText -> Text(
-                            activeInsertion.text, color = Color(0xFF3A2A1A),
-                            fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                        )
+                        activeInsertion.isText -> Box(
+                            Modifier.fillMaxSize().background(Color(0xFFF7F1E6)).padding(24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                activeInsertion.text, color = Color(0xFF3A2A1A),
+                                fontSize = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                            )
+                        }
                         activeInsertion.isVideo -> VideoFrame(
-                            Uri.parse(activeInsertion.uri), 1_000_000,
-                            Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(10.dp)), widthPx = 480,
+                            Uri.parse(activeInsertion.uri),
+                            (controller.positionUs - (state.currentPlans.firstOrNull { it.index == activeInsertion.afterPart }?.endUs ?: 0L)).coerceAtLeast(0),
+                            Modifier.fillMaxSize(), widthPx = 720,
                         )
                         else -> {
                             val bmp = remember(activeInsertion.uri) {
@@ -288,11 +293,9 @@ fun VideoPreview(
                             if (bmp != null) {
                                 androidx.compose.foundation.Image(
                                     bmp.asImageBitmap(), null,
-                                    modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(10.dp)),
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                                 )
-                            } else {
-                                Text("🖼 Foto inserida", color = Color(0xFF3A2A1A), fontSize = 18.sp)
                             }
                         }
                     }
@@ -822,11 +825,12 @@ private fun MarkerStrip(
                                     size = androidx.compose.ui.geometry.Size(14.dp.toPx(), 46.dp.toPx()),
                                 )
                             }
-                            // playhead
+                            // playhead: thick white bar, never disappears
                             val p = controller.positionUs
                             if (p in startUs until endUs) {
                                 val x = (p - startUs) / usPerPx
-                                drawRect(Color.White, topLeft = Offset(x - 1.dp.toPx(), stripTop - 4.dp.toPx()), size = androidx.compose.ui.geometry.Size(2.dp.toPx(), 54.dp.toPx()))
+                                drawRect(Color.Black.copy(alpha = 0.7f), topLeft = Offset(x - 3.dp.toPx(), 0f), size = androidx.compose.ui.geometry.Size(6.dp.toPx(), size.height))
+                                drawRect(Color.White, topLeft = Offset(x - 2.dp.toPx(), 0f), size = androidx.compose.ui.geometry.Size(4.dp.toPx(), size.height))
                             }
                         }
                         // time labels under markers in this cell
@@ -880,6 +884,13 @@ private fun MarkerStrip(
                                     }
                                 }
                             }
+                        }
+                        // Ruler: as pinch zoom grows, each cell shows its second/minute.
+                        if (zoom >= 1.5f) {
+                            Text(
+                                Formatters.clock(startUs), color = VsColors.Yellow, fontSize = 10.sp, maxLines = 1,
+                                modifier = Modifier.align(Alignment.BottomStart),
+                            )
                         }
                         bounds.filter { (zoom >= 0.25f || it == 0L || it == duration) && (it in startUs until endUs || (it == duration && endUs == duration)) }.forEach { b ->
                             val xDp = with(density) { ((b - startUs) / usPerPx).toDp() }
