@@ -55,7 +55,6 @@ class FolderDetailViewModel(private val jobId: Long) : ViewModel() {
         val existing = dao.statusItems(jobId)
         val knownClipIds = existing.mapNotNull { it.clipId }.toSet()
         val missing = clipList.filter { it.id !in knownClipIds && it.id !in hidden }
-        if (missing.isEmpty()) return
         var next = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
         dao.insertStatusItems(missing.map { clip ->
             StatusItemEntity(
@@ -63,6 +62,40 @@ class FolderDetailViewModel(private val jobId: Long) : ViewModel() {
                 clipId = clip.id, title = "Clip ${clip.clipIndex}",
             )
         })
+        syncInsertions(job, clipList)
+    }
+
+    /**
+     * Photo/video inserted between parts on the timeline ("+") joins the posting
+     * sequence right after that part. Runs once per inserted file (matched by Uri).
+     */
+    private suspend fun syncInsertions(job: ExportJobEntity, clipList: List<ClipEntity>) {
+        if (job.insertions.isBlank()) return
+        val entries = job.insertions.split(';').mapNotNull { entry ->
+            val parts = entry.split('|', limit = 3)
+            if (parts.size < 3) null else Triple(parts[0].toIntOrNull() ?: return@mapNotNull null, parts[1], parts[2])
+        }
+        if (entries.isEmpty()) return
+        var items = dao.statusItems(jobId)
+        val knownUris = items.mapNotNull { it.uri }.toSet()
+        val clipsByIndex = clipList.associateBy { it.clipIndex }
+        for ((afterPart, kind, uri) in entries) {
+            if (uri in knownUris) continue
+            // Deleted parts renumber clips, so afterPart may point past the end: append then.
+            val anchorClip = clipsByIndex[afterPart] ?: clipList.lastOrNull()
+            val anchorItem = anchorClip?.let { c -> items.firstOrNull { it.clipId == c.id } }
+            val insertAt = (anchorItem?.sortOrder ?: (items.maxOfOrNull { it.sortOrder } ?: -1)) + 1
+            val shifted = items.filter { it.sortOrder >= insertAt }.map { it.copy(sortOrder = it.sortOrder + 1) }
+            if (shifted.isNotEmpty()) dao.updateStatusItems(shifted)
+            dao.insertStatusItem(
+                StatusItemEntity(
+                    jobId = jobId, sortOrder = insertAt,
+                    kind = if (kind == "VIDEO") StatusItemKind.VIDEO else StatusItemKind.IMAGE,
+                    uri = uri, title = if (kind == "VIDEO") "Vídeo inserido" else "Foto inserida",
+                ),
+            )
+            items = dao.statusItems(jobId)
+        }
     }
 
     fun setStatusType(type: String) = viewModelScope.launch { dao.setStatusType(jobId, type) }

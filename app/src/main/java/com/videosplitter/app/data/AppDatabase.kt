@@ -21,7 +21,7 @@ class Converters {
     @TypeConverter fun stringToStatusKind(s: String): StatusItemKind = StatusItemKind.valueOf(s)
 }
 
-@Database(entities = [ExportJobEntity::class, ClipEntity::class, StatusItemEntity::class], version = 3, exportSchema = true)
+@Database(entities = [ExportJobEntity::class, ClipEntity::class, StatusItemEntity::class], version = 4, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun exportDao(): ExportDao
@@ -52,9 +52,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v4: photo/video inserted between cut parts. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE jobs ADD COLUMN insertions TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "video_splitter.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

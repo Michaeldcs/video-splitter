@@ -35,6 +35,8 @@ data class PerVideoSelection(
     val rangeEndUs: Long = 0,
     /** Plan indexes (1-based) deleted on the timeline; they are not exported. */
     val deletedParts: Set<Int> = emptySet(),
+    /** Encoded insertions between parts: "afterPart|VIDEO-or-IMAGE|uri;..." */
+    val insertions: String = "",
 )
 
 fun ExportJobEntity.splitMode(): SplitMode = when (modeType) {
@@ -88,6 +90,7 @@ class ExportRepository(private val context: Context, val dao: ExportDao) {
                 rangeEndUs = if (sel.rangeEndUs > 0) sel.rangeEndUs else v.durationUs,
                 twoClips = settings.twoClips,
                 excludedClips = sel.deletedParts.sorted().joinToString(","),
+                insertions = sel.insertions,
                 resolution = settings.resolution,
                 clipSequence = settings.clipSequence,
                 layers = settings.layers,

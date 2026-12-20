@@ -554,6 +554,10 @@ fun Filmstrip(
     deletedParts: Set<Int> = emptySet(),
     selectedPart: Int? = null,
     onTapPart: (Int) -> Unit = {},
+    insertions: List<TimelineInsertion> = emptyList(),
+    dismissedPlus: Set<Int> = emptySet(),
+    onTapPlus: (Int) -> Unit = {},
+    onMoveEdge: (Int, Boolean, Long) -> Unit = { _, _, _ -> },
 ) {
     var zoom by remember(video.uri) { mutableFloatStateOf(1f) }
     var jump by remember(video.uri) { mutableStateOf(0) } // +n = go to end, -n = go to start
@@ -581,6 +585,7 @@ fun Filmstrip(
             else MarkerStrip(
                 video, if (state.cutSelected) plans else emptyList(), controller, onLongPress, zoom, jump,
                 deletedParts = deletedParts, selectedPart = selectedPart, onTapPart = onTapPart,
+                insertions = insertions, dismissedPlus = dismissedPlus, onTapPlus = onTapPlus, onMoveEdge = onMoveEdge,
             )
         }
     }
@@ -591,6 +596,8 @@ private fun MarkerStrip(
     video: VideoInfo, plans: List<ClipPlan>, controller: PreviewController, onLongPress: (Long) -> Unit,
     zoom: Float = 1f, jump: Int = 0,
     deletedParts: Set<Int> = emptySet(), selectedPart: Int? = null, onTapPart: (Int) -> Unit = {},
+    insertions: List<TimelineInsertion> = emptyList(), dismissedPlus: Set<Int> = emptySet(),
+    onTapPlus: (Int) -> Unit = {}, onMoveEdge: (Int, Boolean, Long) -> Unit = { _, _, _ -> },
 ) {
     val density = LocalDensity.current
     val duration = video.durationUs.coerceAtLeast(1)
@@ -615,7 +622,10 @@ private fun MarkerStrip(
         }
         val onLong by rememberUpdatedState(onLongPress)
         val onTap by rememberUpdatedState(onTapPart)
+        val onPlus by rememberUpdatedState(onTapPlus)
+        val onEdge by rememberUpdatedState(onMoveEdge)
         val currentPlans by rememberUpdatedState(plans)
+        val currentDismissed by rememberUpdatedState(dismissedPlus)
         Column {
             LazyRow(state = listState, modifier = Modifier.fillMaxWidth().height(78.dp)) {
                 items(cells) { i ->
@@ -630,9 +640,18 @@ private fun MarkerStrip(
                                 detectTapGestures(
                                     onTap = { o ->
                                         val t = startUs + (o.x * usPerPx).toLong()
-                                        controller.seekTo(t)
-                                        // Tap a cut part to select it (delete/restore buttons appear).
-                                        currentPlans.firstOrNull { t in it.startUs until it.endUs }?.let { onTap(it.index) }
+                                        // Tap the "+" between parts to insert photo/video there.
+                                        val plus = currentPlans.dropLast(1).firstOrNull { plan ->
+                                            plan.index !in currentDismissed &&
+                                                kotlin.math.abs(plan.endUs - t) <= 26.dp.toPx() * usPerPx
+                                        }
+                                        if (plus != null) {
+                                            onPlus(plus.index)
+                                        } else {
+                                            controller.seekTo(t)
+                                            // Tap a cut part to select it (delete/restore buttons appear).
+                                            currentPlans.firstOrNull { t in it.startUs until it.endUs }?.let { onTap(it.index) }
+                                        }
                                     },
                                     onLongPress = { o -> onLong(startUs + (o.x * usPerPx).toLong()) },
                                 )
@@ -696,6 +715,47 @@ private fun MarkerStrip(
                                 modifier = Modifier.align(Alignment.TopStart).offset(x = xDp + 3.dp, y = 9.dp)
                                     .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp)).padding(horizontal = 3.dp),
                             )
+                        }
+                        // "+" separator between cut parts (bottom only; preview stays whole).
+                        // With media inserted there it becomes a small chip with the count.
+                        plans.dropLast(1).filter { it.endUs in startUs until endUs && it.index !in dismissedPlus }.forEach { plan ->
+                            val xDp = with(density) { ((plan.endUs - startUs) / usPerPx).toDp() }
+                            val count = insertions.count { it.afterPart == plan.index }
+                            Box(
+                                Modifier.align(Alignment.CenterStart).offset(x = xDp - 11.dp)
+                                    .size(22.dp).clip(CircleShape)
+                                    .background(if (count > 0) VsColors.Yellow else Color.White)
+                                    .border(1.5.dp, Color.Black.copy(alpha = 0.35f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    if (count > 0) "$count" else "+",
+                                    color = Color.Black, fontSize = 14.sp, maxLines = 1,
+                                )
+                            }
+                        }
+                        // Drag handles on the selected part's edges: shrink/grow the part.
+                        plans.firstOrNull { it.index == selectedPart }?.let { plan ->
+                            listOf(true to plan.startUs, false to plan.endUs).forEach { (isStart, edgeUs) ->
+                                if (edgeUs in startUs until endUs && edgeUs > 0 && edgeUs < duration) {
+                                    val xDp = with(density) { ((edgeUs - startUs) / usPerPx).toDp() }
+                                    Box(
+                                        Modifier.align(Alignment.TopStart).offset(x = xDp - 10.dp, y = 6.dp)
+                                            .width(20.dp).height(50.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(VsColors.Yellow)
+                                            .pointerInput(plan.index, isStart, usPerPx) {
+                                                detectDragGestures { change, dragAmount ->
+                                                    change.consume()
+                                                    onEdge(plan.index, isStart, (dragAmount.x * usPerPx).toLong())
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("⋮", color = Color.Black, fontSize = 16.sp, maxLines = 1)
+                                    }
+                                }
+                            }
                         }
                         bounds.filter { (zoom >= 0.25f || it == 0L || it == duration) && (it in startUs until endUs || (it == duration && endUs == duration)) }.forEach { b ->
                             val xDp = with(density) { ((b - startUs) / usPerPx).toDp() }

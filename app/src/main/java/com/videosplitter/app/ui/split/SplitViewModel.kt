@@ -40,6 +40,11 @@ import java.util.UUID
 
 enum class Tool { SUBTITLE, EMOJI, EFFECTS, ADJUST, NUMBER }
 
+/** Photo/video inserted between cut parts (the "+" on the timeline). */
+data class TimelineInsertion(val afterPart: Int, val uri: String, val isVideo: Boolean) {
+    fun encode() = "$afterPart|${if (isVideo) "VIDEO" else "IMAGE"}|$uri"
+}
+
 data class SplitUiState(
     val videos: List<VideoInfo> = emptyList(),
     val loading: Boolean = false,
@@ -55,6 +60,10 @@ data class SplitUiState(
     val deletedParts: Map<String, Set<Int>> = emptyMap(),
     /** Part tapped on the timeline of the current video (plan index), if any. */
     val selectedPart: Int? = null,
+    /** Insertions between parts, per video Uri. */
+    val insertions: Map<String, List<TimelineInsertion>> = emptyMap(),
+    /** "+" separators the user removed with the trash, per video Uri (afterPart indexes). */
+    val dismissedPlus: Map<String, Set<Int>> = emptyMap(),
     /** Seconds per clip for the Duration mode (pills 15 / 30 / 60 / Custom). */
     val durationSeconds: Double = 30.0,
     val whatsAppSeconds: Int = 60,
@@ -110,6 +119,8 @@ data class SplitUiState(
 
     val currentPlans: List<ClipPlan> get() = current?.let { plansFor(it) } ?: emptyList()
     fun deletedFor(v: VideoInfo): Set<Int> = deletedParts[v.uri.toString()].orEmpty()
+    fun insertionsFor(v: VideoInfo): List<TimelineInsertion> = insertions[v.uri.toString()].orEmpty()
+    fun dismissedPlusFor(v: VideoInfo): Set<Int> = dismissedPlus[v.uri.toString()].orEmpty()
     /** Clips that will actually be exported (deleted parts left out). */
     val totalClips: Int get() = if (!cutSelected) 0 else videos.sumOf { v ->
         val plans = plansFor(v)
@@ -442,6 +453,71 @@ class SplitViewModel : ViewModel() {
 
     fun clearSplitPoints() = updateSelection { _, sel -> sel.copy(customPointsUs = emptyList()) }
 
+    /**
+     * "Cortar aqui": cut at the playhead, as many times as wanted. Existing parts
+     * (30/60/90s) become fixed cut points and the new cut is added between them.
+     */
+    fun cutHere(timeUs: Long) = _state.update { s ->
+        val v = s.current ?: return@update s
+        if (timeUs <= 500_000 || timeUs >= v.durationUs - 500_000) return@update s
+        val bounds = if (s.cutSelected && !s.usesRangeHandles) {
+            s.plansFor(v).map { it.startUs }.filter { it > 0 }
+        } else emptyList()
+        val points = (bounds + timeUs).distinct().sorted()
+        val sel = s.selectionFor(v).copy(customPointsUs = points)
+        s.copy(
+            mode = ModeType.CUSTOM_POINTS, cutSelected = true,
+            selections = s.selections + (v.uri.toString() to sel),
+            deletedParts = emptyMap(),
+        )
+    }
+
+    /**
+     * Dragging a selected part's edge shrinks/grows that part (like CapCut): the
+     * shared cut point moves, converting 30/60/90s parts into fixed cut points.
+     */
+    fun moveSegmentEdge(partIndex: Int, isStart: Boolean, deltaUs: Long) = _state.update { s ->
+        val v = s.current ?: return@update s
+        if (!s.cutSelected || s.usesRangeHandles) return@update s
+        val plans = s.plansFor(v)
+        val plan = plans.firstOrNull { it.index == partIndex } ?: return@update s
+        val edge = if (isStart) plan.startUs else plan.endUs
+        if (edge <= 0 || edge >= v.durationUs) return@update s
+        val points = plans.map { it.startUs }.filter { it > 0 }.toMutableList()
+        val i = points.indexOf(edge)
+        if (i < 0) return@update s
+        val minGap = 1_000_000L
+        val lo = (points.getOrNull(i - 1) ?: 0L) + minGap
+        val hi = (points.getOrNull(i + 1) ?: v.durationUs) - minGap
+        points[i] = (edge + deltaUs).coerceIn(lo, hi)
+        val sel = s.selectionFor(v).copy(customPointsUs = points.distinct().sorted())
+        s.copy(
+            mode = ModeType.CUSTOM_POINTS,
+            selections = s.selections + (v.uri.toString() to sel),
+        )
+    }
+
+    /** "+" between parts: insert a photo/video from the gallery at that spot. */
+    fun addInsertion(afterPart: Int, uri: Uri, isVideo: Boolean) = _state.update { s ->
+        val v = s.current ?: return@update s
+        val key = v.uri.toString()
+        val list = s.insertions[key].orEmpty() + TimelineInsertion(afterPart, uri.toString(), isVideo)
+        s.copy(insertions = s.insertions + (key to list))
+    }
+
+    fun removeInsertion(insertion: TimelineInsertion) = _state.update { s ->
+        val v = s.current ?: return@update s
+        val key = v.uri.toString()
+        s.copy(insertions = s.insertions + (key to s.insertions[key].orEmpty().filterNot { it == insertion }))
+    }
+
+    /** Trash on the "+": that separator disappears and the parts stay straight/jointed. */
+    fun dismissPlus(afterPart: Int) = _state.update { s ->
+        val v = s.current ?: return@update s
+        val key = v.uri.toString()
+        s.copy(dismissedPlus = s.dismissedPlus + (key to (s.dismissedPlus[key].orEmpty() + afterPart)))
+    }
+
     fun setRange(startUs: Long, endUs: Long) = updateSelection { v, sel ->
         val s = startUs.coerceIn(0, v.durationUs)
         val e = endUs.coerceIn(0, v.durationUs)
@@ -483,7 +559,10 @@ class SplitViewModel : ViewModel() {
                 twoClips = s.twoClips,
             )
             val selections = s.videos.associate { v ->
-                v.uri.toString() to s.selectionFor(v).copy(deletedParts = s.deletedFor(v))
+                v.uri.toString() to s.selectionFor(v).copy(
+                    deletedParts = s.deletedFor(v),
+                    insertions = s.insertionsFor(v).joinToString(";") { it.encode() },
+                )
             }
             AppGraph.repository.enqueueSplit(s.videos, settings, selections)
             _state.update { it.copy(exporting = false) }

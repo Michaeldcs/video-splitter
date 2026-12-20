@@ -126,6 +126,24 @@ fun SplitScreen(
     val gate = rememberExportPermissionGate()
     var showOptions by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
+    // "+" between parts: which boundary is being edited, and its import pickers.
+    var plusAfterPart by remember { mutableStateOf<Int?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun persist(uri: android.net.Uri) {
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+    val insertVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val after = plusAfterPart
+        if (uri != null && after != null) { persist(uri); vm.addInsertion(after, uri, isVideo = true) }
+        plusAfterPart = null
+    }
+    val insertPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val after = plusAfterPart
+        if (uri != null && after != null) { persist(uri); vm.addInsertion(after, uri, isVideo = false) }
+        plusAfterPart = null
+    }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(
@@ -183,6 +201,10 @@ fun SplitScreen(
                     deletedParts = state.deletedFor(v),
                     selectedPart = state.selectedPart,
                     onTapPart = vm::selectPart,
+                    insertions = state.insertionsFor(v),
+                    dismissedPlus = state.dismissedPlusFor(v),
+                    onTapPlus = { plusAfterPart = it },
+                    onMoveEdge = vm::moveSegmentEdge,
                 )
                 Text(
                     if (!state.cutSelected) "Vídeo limpo, sem corte. Toca em 30s, 60s, 90s ou Aparar pra aparecerem as partes."
@@ -207,10 +229,29 @@ fun SplitScreen(
                         GlassPill(if (deleted) "↩ Restaurar" else "🗑 Apagar esta parte", !deleted) { vm.toggleDeleteSelectedPart() }
                     }
                 }
+                // Media inserted between parts, with trash to remove each one.
+                state.insertionsFor(v).forEach { ins ->
+                    Row(
+                        Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "${if (ins.isVideo) "🎬 Vídeo" else "🖼 Foto"} inserido depois da parte ${ins.afterPart}",
+                            color = VsColors.Text, fontSize = 14.sp, modifier = Modifier.weight(1f),
+                        )
+                        GlassPill("🗑 Tirar", false) { vm.removeInsertion(ins) }
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassPill("✂ Cortar aqui", false, Modifier.weight(1.1f)) { vm.cutHere(controller.positionUs) }
                     GlassPill("✂️ Aparar", state.cutSelected && state.mode == ModeType.TRIM, Modifier.weight(1f)) { vm.trimMode() }
                     GlassPill("🔗 Juntar partes", state.cutSelected && state.mode == ModeType.CUT_CENTER && !state.twoClips, Modifier.weight(1.2f)) { vm.joinPartsMode() }
                 }
+                Text(
+                    "Cortar aqui corta onde a linha branca está, quantas vezes quiser. Entre as partes aparece um + pra inserir foto/vídeo no meio.",
+                    color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp),
+                )
                 if (state.cutSelected && state.mode == ModeType.TRIM) Text("Arraste as alças amarelas: só esse pedaço é salvo. Toca em Aparar de novo pra limpar.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
                 if (state.cutSelected && state.mode == ModeType.CUT_CENTER && !state.twoClips) Text("Arraste as alças no pedaço que quer tirar: o antes e o depois são juntados automaticamente num vídeo só.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
             }
@@ -305,6 +346,29 @@ fun SplitScreen(
         }
     }
 
+    plusAfterPart?.let { after ->
+        AlertDialog(
+            onDismissRequest = { plusAfterPart = null },
+            title = { Text("Inserir depois da parte $after") },
+            text = { Text("O que você quer colocar no meio, entre a parte $after e a próxima?") },
+            confirmButton = {
+                Column {
+                    TextButton(onClick = {
+                        insertVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    }) { Text("🎬 Vídeo da galeria") }
+                    TextButton(onClick = {
+                        insertPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }) { Text("🖼 Foto da galeria") }
+                    TextButton(onClick = { vm.dismissPlus(after); plusAfterPart = null }) {
+                        Text("🗑 Tirar o + daqui")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { plusAfterPart = null }) { Text("Cancelar") }
+            },
+        )
+    }
     state.cropLayer?.let { layer -> CropDialog(layer, onDismiss = vm::closeCrop, onApply = { c -> vm.applyCrop(layer.id, c) }) }
     if (showOptions) SplitOptionsSheet(state, vm, controller) { showOptions = false }
     if (showCustom) CustomDurationDialog(state.durationSeconds, onDismiss = { showCustom = false }) { vm.setDurationPill(it); showCustom = false }

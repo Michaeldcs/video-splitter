@@ -82,6 +82,8 @@ data class ExportJobEntity(
     val hiddenClipIds: String = "",
     /** Plan indexes (1-based) the user deleted on the timeline, comma-separated. */
     val excludedClips: String = "",
+    /** Media inserted between parts: "afterPart|VIDEO-or-IMAGE|uri;..." */
+    val insertions: String = "",
 ) {
     fun toProgress() = JobProgress(label, status, totalClips, doneClips, currentFraction)
     val hasOverlay: Boolean get() = layers.isNotBlank() || clipSequence
