@@ -243,7 +243,7 @@ fun SplitScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        state.currentPlans.forEach { plan ->
+                        state.currentPlans.filter { it.index !in state.deletedFor(v) }.forEach { plan ->
                             val deleted = plan.index in state.deletedFor(v)
                             Column(
                                 Modifier.width(104.dp)
