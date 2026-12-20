@@ -22,7 +22,7 @@ val VideoOnly = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.V
 /**
  * File-manager picker types. The visual-media gallery can miss long movies and files in
  * Downloads or other folders; ACTION_OPEN_DOCUMENT lets the user search the phone's files.
- * MKV is included explicitly because some file managers report it outside video/*.
+ * MKV is included explicitly because some file managers report it outside the video MIME type.
  */
 val VideoFileTypes = arrayOf(
     "video/*",
