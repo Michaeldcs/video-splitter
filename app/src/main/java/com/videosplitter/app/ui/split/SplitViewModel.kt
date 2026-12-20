@@ -41,8 +41,10 @@ import java.util.UUID
 enum class Tool { SUBTITLE, EMOJI, EFFECTS, ADJUST, NUMBER }
 
 /** Photo/video inserted between cut parts (the "+" on the timeline). */
-data class TimelineInsertion(val afterPart: Int, val uri: String, val isVideo: Boolean) {
-    fun encode() = "$afterPart|${if (isVideo) "VIDEO" else "IMAGE"}|$uri"
+data class TimelineInsertion(val afterPart: Int, val uri: String, val isVideo: Boolean, val text: String = "") {
+    val isText: Boolean get() = text.isNotBlank()
+    fun encode() = if (isText) "$afterPart|TEXT|${text.replace('|', ' ').replace(';', ',')}"
+        else "$afterPart|${if (isVideo) "VIDEO" else "IMAGE"}|$uri"
 }
 
 data class SplitUiState(
@@ -506,6 +508,16 @@ class SplitViewModel : ViewModel() {
         val v = s.current ?: return@update s
         val key = v.uri.toString()
         val list = s.insertions[key].orEmpty() + TimelineInsertion(afterPart, uri.toString(), isVideo)
+        s.copy(insertions = s.insertions + (key to list))
+    }
+
+    /** "+" popup > Escrever/Texto: a written card inserted between the parts. */
+    fun addTextInsertion(afterPart: Int, text: String) = _state.update { s ->
+        val v = s.current ?: return@update s
+        val t = text.trim()
+        if (t.isEmpty()) return@update s
+        val key = v.uri.toString()
+        val list = s.insertions[key].orEmpty() + TimelineInsertion(afterPart, "", isVideo = false, text = t)
         s.copy(insertions = s.insertions + (key to list))
     }
 

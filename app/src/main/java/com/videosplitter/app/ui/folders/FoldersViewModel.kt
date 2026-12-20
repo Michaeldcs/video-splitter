@@ -90,8 +90,18 @@ class FolderDetailViewModel(private val jobId: Long) : ViewModel() {
             dao.insertStatusItem(
                 StatusItemEntity(
                     jobId = jobId, sortOrder = insertAt,
-                    kind = if (kind == "VIDEO") StatusItemKind.VIDEO else StatusItemKind.IMAGE,
-                    uri = uri, title = if (kind == "VIDEO") "Vídeo inserido" else "Foto inserida",
+                    kind = when (kind) {
+                        "VIDEO" -> StatusItemKind.VIDEO
+                        "TEXT" -> StatusItemKind.TEXT
+                        else -> StatusItemKind.IMAGE
+                    },
+                    uri = if (kind == "TEXT") null else uri,
+                    text = if (kind == "TEXT") uri else "",
+                    title = when (kind) {
+                        "VIDEO" -> "Vídeo inserido"
+                        "TEXT" -> "Status em texto"
+                        else -> "Foto inserida"
+                    },
                 ),
             )
             items = dao.statusItems(jobId)

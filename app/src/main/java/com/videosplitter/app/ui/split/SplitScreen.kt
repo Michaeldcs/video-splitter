@@ -88,6 +88,7 @@ import com.videosplitter.app.ui.components.RoundToolButton
 import com.videosplitter.app.ui.components.TextAction
 import com.videosplitter.app.ui.components.TopBar
 import com.videosplitter.app.ui.components.VideoFileTypes
+import com.videosplitter.app.ui.components.VideoFrame
 import com.videosplitter.app.ui.components.VideoOnly
 import com.videosplitter.app.ui.components.YellowButton
 import com.videosplitter.app.ui.components.glass
@@ -128,6 +129,7 @@ fun SplitScreen(
     var showCustom by remember { mutableStateOf(false) }
     // "+" between parts: which boundary is being edited, and its import pickers.
     var plusAfterPart by remember { mutableStateOf<Int?>(null) }
+    var textInsertAfter by remember { mutableStateOf<Int?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     fun persist(uri: android.net.Uri) {
         runCatching {
@@ -212,6 +214,75 @@ fun SplitScreen(
                     else state.splitInfo + if (state.deletedFor(v).isNotEmpty()) " • ${state.deletedFor(v).size} parte(s) apagada(s)" else "",
                     color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp),
                 )
+                // Parts side by side with + between them, like the reference.
+                if (state.cutSelected && !state.usesRangeHandles && state.currentPlans.size > 1) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        state.currentPlans.forEach { plan ->
+                            val deleted = plan.index in state.deletedFor(v)
+                            Column(
+                                Modifier.width(104.dp)
+                                    .border(
+                                        if (state.selectedPart == plan.index) 2.5.dp else 1.dp,
+                                        if (state.selectedPart == plan.index) VsColors.Yellow else Color.White.copy(alpha = 0.18f),
+                                        RoundedCornerShape(12.dp),
+                                    )
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .iosClickable { vm.selectPart(plan.index); controller.seekTo(plan.startUs) },
+                            ) {
+                                Box {
+                                    VideoFrame(v.uri, plan.startUs + plan.durationUs / 2, Modifier.fillMaxWidth().height(58.dp), widthPx = 220)
+                                    if (deleted) {
+                                        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.65f)), contentAlignment = Alignment.Center) {
+                                            Text("✕", color = Color(0xFFFF453A), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                                Text(
+                                    "${Formatters.clock(plan.startUs)} - ${Formatters.clock(plan.endUs)}",
+                                    color = VsColors.Text, fontSize = 11.sp, maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                )
+                            }
+                            state.insertionsFor(v).filter { it.afterPart == plan.index }.forEach { ins ->
+                                Column(
+                                    Modifier.width(104.dp).border(1.dp, VsColors.Yellow.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f))
+                                        .padding(8.dp),
+                                ) {
+                                    Text(
+                                        when { ins.isText -> "✏️ Texto"; ins.isVideo -> "🎬 Vídeo"; else -> "🖼 Foto" },
+                                        color = VsColors.Text, fontSize = 13.sp, maxLines = 1,
+                                    )
+                                    Text(
+                                        if (ins.isText) ins.text else "inserido no meio",
+                                        color = VsColors.TextSecondary, fontSize = 11.sp, maxLines = 1,
+                                    )
+                                    Text(
+                                        "🗑 Excluir", color = Color(0xFFFF453A), fontSize = 12.sp,
+                                        modifier = Modifier.iosClickable { vm.removeInsertion(ins) }.padding(top = 4.dp),
+                                    )
+                                }
+                            }
+                            if (plan.index < state.currentPlans.size && !state.hideAllPlus && plan.index !in state.dismissedPlusFor(v)) {
+                                Box(
+                                    Modifier.size(30.dp).clip(CircleShape).border(1.5.dp, VsColors.Yellow, CircleShape)
+                                        .iosClickable { plusAfterPart = plan.index },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("+", color = VsColors.Yellow, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        "Vídeo dividido em ${state.currentPlans.size} partes. Toque em + para inserir mídia entre as partes.",
+                        color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
                 // Selected cut part: delete it (it will not be exported/posted) or restore it.
                 val selPart = state.selectedPart
                 if (state.cutSelected && selPart != null && !state.usesRangeHandles) {
@@ -227,7 +298,7 @@ fun SplitScreen(
                                 if (deleted) " (apagada)" else "",
                             color = VsColors.Text, fontSize = 14.sp, modifier = Modifier.weight(1f),
                         )
-                        GlassPill(if (deleted) "↩ Restaurar" else "🗑 Apagar esta parte", !deleted) { vm.toggleDeleteSelectedPart() }
+                        GlassPill(if (deleted) "↩ Restaurar" else "🗑 Excluir Parte Selecionada", !deleted) { vm.toggleDeleteSelectedPart() }
                     }
                 }
                 // Aparar segments: tap left/middle/right, then delete the selected one.
@@ -256,24 +327,22 @@ fun SplitScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            "${if (ins.isVideo) "🎬 Vídeo" else "🖼 Foto"} inserido depois da parte ${ins.afterPart}",
+                            "${when { ins.isText -> "✏️ Texto"; ins.isVideo -> "🎬 Vídeo"; else -> "🖼 Foto" }} inserido depois da parte ${ins.afterPart}",
                             color = VsColors.Text, fontSize = 14.sp, modifier = Modifier.weight(1f),
                         )
                         GlassPill("🗑 Tirar", false) { vm.removeInsertion(ins) }
                     }
                 }
+                GlassPill("✂ Dividir", false, Modifier.fillMaxWidth()) { vm.cutHere(controller.positionUs) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassPill("✂ Cortar aqui", false, Modifier.weight(1.1f)) { vm.cutHere(controller.positionUs) }
                     GlassPill("✂️ Aparar", state.cutSelected && state.mode == ModeType.TRIM, Modifier.weight(1f)) { vm.trimMode() }
-                    GlassPill("🔗 Juntar partes", state.cutSelected && state.mode == ModeType.CUT_CENTER && !state.twoClips, Modifier.weight(1.2f)) { vm.joinPartsMode() }
+                    GlassPill("🔗 Juntar", state.cutSelected && state.mode == ModeType.CUT_CENTER && !state.twoClips, Modifier.weight(1f)) { vm.joinPartsMode() }
+                    GlassPill(if (state.hideAllPlus) "Mostrar os +" else "🗑 Remover todos os +", state.hideAllPlus, Modifier.weight(1.4f)) { vm.toggleHideAllPlus() }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Cortar aqui corta onde a linha branca está, quantas vezes quiser. Entre as partes aparece um + pra inserir foto/vídeo no meio.",
-                        color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 4.dp),
-                    )
-                    GlassPill(if (state.hideAllPlus) "Mostrar os +" else "🗑 Remover todos os +", state.hideAllPlus) { vm.toggleHideAllPlus() }
-                }
+                Text(
+                    "Posiciona a barra branca e toca em Dividir: o vídeo separa dali em partes, com um + entre elas.",
+                    color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp),
+                )
                 if (state.cutSelected && state.mode == ModeType.TRIM) Text("Arraste as alças amarelas: só esse pedaço é salvo. Toca em Aparar de novo pra limpar.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
                 if (state.cutSelected && state.mode == ModeType.CUT_CENTER && !state.twoClips) Text("Arraste as alças no pedaço que quer tirar: o antes e o depois são juntados automaticamente num vídeo só.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
             }
@@ -371,23 +440,49 @@ fun SplitScreen(
     plusAfterPart?.let { after ->
         AlertDialog(
             onDismissRequest = { plusAfterPart = null },
-            title = { Text("Inserir depois da parte $after") },
-            text = { Text("O que você quer colocar no meio, entre a parte $after e a próxima?") },
-            confirmButton = {
+            title = { Text("Adicionar no meio do vídeo") },
+            text = {
                 Column {
                     TextButton(onClick = {
-                        insertVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                    }) { Text("🎬 Vídeo da galeria") }
-                    TextButton(onClick = {
                         insertPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }) { Text("🖼 Foto da galeria") }
+                    }) { Text("🖼 Importar Foto") }
+                    TextButton(onClick = {
+                        insertVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    }) { Text("🎬 Importar Vídeo") }
+                    TextButton(onClick = { textInsertAfter = after; plusAfterPart = null }) {
+                        Text("✏️ Escrever / Texto")
+                    }
                     TextButton(onClick = { vm.dismissPlus(after); plusAfterPart = null }) {
-                        Text("🗑 Tirar o + daqui")
+                        Text("🗑 Remover este +")
                     }
                 }
             },
+            confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { plusAfterPart = null }) { Text("Cancelar") }
+            },
+        )
+    }
+    textInsertAfter?.let { after ->
+        var draft by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { textInsertAfter = null },
+            title = { Text("Escrever / Texto") },
+            text = {
+                OutlinedTextField(
+                    value = draft, onValueChange = { draft = it },
+                    placeholder = { Text("Escreva o texto que entra no meio…") },
+                    minLines = 3, modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (draft.isNotBlank()) vm.addTextInsertion(after, draft)
+                    textInsertAfter = null
+                }) { Text("Inserir no meio") }
+            },
+            dismissButton = {
+                TextButton(onClick = { textInsertAfter = null }) { Text("Cancelar") }
             },
         )
     }
