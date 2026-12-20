@@ -205,6 +205,7 @@ fun SplitScreen(
                     dismissedPlus = state.dismissedPlusFor(v),
                     onTapPlus = { plusAfterPart = it },
                     onMoveEdge = vm::moveSegmentEdge,
+                    onTapSegment = vm::selectRangeSegment,
                 )
                 Text(
                     if (!state.cutSelected) "Vídeo limpo, sem corte. Toca em 30s, 60s, 90s ou Aparar pra aparecerem as partes."
@@ -229,6 +230,24 @@ fun SplitScreen(
                         GlassPill(if (deleted) "↩ Restaurar" else "🗑 Apagar esta parte", !deleted) { vm.toggleDeleteSelectedPart() }
                     }
                 }
+                // Aparar segments: tap left/middle/right, then delete the selected one.
+                if (state.cutSelected && state.usesRangeHandles) {
+                    Row(
+                        Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            when (state.rangeSegment) {
+                                0 -> "Pedaço da esquerda selecionado"
+                                2 -> "Pedaço da direita selecionado"
+                                else -> "Pedaço do meio selecionado"
+                            },
+                            color = VsColors.Text, fontSize = 14.sp, modifier = Modifier.weight(1f),
+                        )
+                        GlassPill("🗑 Apagar este pedaço", true) { vm.deleteRangeSegment() }
+                    }
+                }
                 // Media inserted between parts, with trash to remove each one.
                 state.insertionsFor(v).forEach { ins ->
                     Row(
@@ -248,10 +267,13 @@ fun SplitScreen(
                     GlassPill("✂️ Aparar", state.cutSelected && state.mode == ModeType.TRIM, Modifier.weight(1f)) { vm.trimMode() }
                     GlassPill("🔗 Juntar partes", state.cutSelected && state.mode == ModeType.CUT_CENTER && !state.twoClips, Modifier.weight(1.2f)) { vm.joinPartsMode() }
                 }
-                Text(
-                    "Cortar aqui corta onde a linha branca está, quantas vezes quiser. Entre as partes aparece um + pra inserir foto/vídeo no meio.",
-                    color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp),
-                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Cortar aqui corta onde a linha branca está, quantas vezes quiser. Entre as partes aparece um + pra inserir foto/vídeo no meio.",
+                        color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 4.dp),
+                    )
+                    GlassPill(if (state.hideAllPlus) "Mostrar os +" else "🗑 Remover todos os +", state.hideAllPlus) { vm.toggleHideAllPlus() }
+                }
                 if (state.cutSelected && state.mode == ModeType.TRIM) Text("Arraste as alças amarelas: só esse pedaço é salvo. Toca em Aparar de novo pra limpar.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
                 if (state.cutSelected && state.mode == ModeType.CUT_CENTER && !state.twoClips) Text("Arraste as alças no pedaço que quer tirar: o antes e o depois são juntados automaticamente num vídeo só.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
             }

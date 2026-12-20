@@ -64,6 +64,10 @@ data class SplitUiState(
     val insertions: Map<String, List<TimelineInsertion>> = emptyMap(),
     /** "+" separators the user removed with the trash, per video Uri (afterPart indexes). */
     val dismissedPlus: Map<String, Set<Int>> = emptyMap(),
+    /** "Remover todos": hide every "+" separator at once. */
+    val hideAllPlus: Boolean = false,
+    /** Aparar segments: 0 = left (gray), 1 = middle (selected), 2 = right (gray). */
+    val rangeSegment: Int = 1,
     /** Seconds per clip for the Duration mode (pills 15 / 30 / 60 / Custom). */
     val durationSeconds: Double = 30.0,
     val whatsAppSeconds: Int = 60,
@@ -509,6 +513,35 @@ class SplitViewModel : ViewModel() {
         val v = s.current ?: return@update s
         val key = v.uri.toString()
         s.copy(insertions = s.insertions + (key to s.insertions[key].orEmpty().filterNot { it == insertion }))
+    }
+
+    fun toggleHideAllPlus() = _state.update { it.copy(hideAllPlus = !it.hideAllPlus) }
+
+    fun selectRangeSegment(segment: Int) = _state.update { it.copy(rangeSegment = segment) }
+
+    /**
+     * Delete the tapped Aparar segment; the other two join:
+     * middle deleted -> sides join with a "+" in the middle (insert photo/video there);
+     * left deleted -> video starts at the middle; right deleted -> video ends at the middle.
+     */
+    fun deleteRangeSegment() = _state.update { s ->
+        val v = s.current ?: return@update s
+        val sel = s.selectionFor(v)
+        val start = sel.rangeStartUs
+        val end = if (sel.rangeEndUs > 0) sel.rangeEndUs else v.durationUs
+        when (s.rangeSegment) {
+            0 -> s.copy(
+                mode = ModeType.TRIM, cutSelected = true,
+                selections = s.selections + (v.uri.toString() to sel.copy(rangeStartUs = start, rangeEndUs = v.durationUs)),
+            )
+            2 -> s.copy(
+                mode = ModeType.TRIM, cutSelected = true,
+                selections = s.selections + (v.uri.toString() to sel.copy(rangeStartUs = 0, rangeEndUs = end)),
+            )
+            else -> s.copy(
+                mode = ModeType.CUT_CENTER, twoClips = false, cutSelected = true, hideAllPlus = false,
+            )
+        }
     }
 
     /** Trash on the "+": that separator disappears and the parts stay straight/jointed. */

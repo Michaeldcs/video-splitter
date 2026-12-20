@@ -558,6 +558,7 @@ fun Filmstrip(
     dismissedPlus: Set<Int> = emptySet(),
     onTapPlus: (Int) -> Unit = {},
     onMoveEdge: (Int, Boolean, Long) -> Unit = { _, _, _ -> },
+    onTapSegment: (Int) -> Unit = {},
 ) {
     var zoom by remember(video.uri) { mutableFloatStateOf(1f) }
     var jump by remember(video.uri) { mutableStateOf(0) } // +n = go to end, -n = go to start
@@ -581,11 +582,16 @@ fun Filmstrip(
             }
         }
         Box(Modifier.pinchZoom { zoomChange -> zoom = (zoom * zoomChange).coerceIn(0.04f, 16f) }) {
-            if (state.cutSelected && state.usesRangeHandles) RangeStrip(video, state, controller, onRangeChange, zoom, jump)
+            if (state.cutSelected && state.usesRangeHandles) RangeStrip(
+                video, state, controller, onRangeChange, zoom, jump,
+                onTapSegment = onTapSegment, onTapPlus = onTapPlus,
+            )
             else MarkerStrip(
                 video, if (state.cutSelected) plans else emptyList(), controller, onLongPress, zoom, jump,
                 deletedParts = deletedParts, selectedPart = selectedPart, onTapPart = onTapPart,
-                insertions = insertions, dismissedPlus = dismissedPlus, onTapPlus = onTapPlus, onMoveEdge = onMoveEdge,
+                insertions = insertions,
+                dismissedPlus = if (state.hideAllPlus) plans.map { it.index }.toSet() else dismissedPlus,
+                onTapPlus = onTapPlus, onMoveEdge = onMoveEdge,
             )
         }
     }
@@ -772,12 +778,21 @@ private fun MarkerStrip(
 }
 
 @Composable
-private fun RangeStrip(video: VideoInfo, state: SplitUiState, controller: PreviewController, onRangeChange: (Long, Long) -> Unit, zoom: Float = 1f, jump: Int = 0) {
+private fun RangeStrip(
+    video: VideoInfo, state: SplitUiState, controller: PreviewController, onRangeChange: (Long, Long) -> Unit,
+    zoom: Float = 1f, jump: Int = 0,
+    onTapSegment: (Int) -> Unit = {}, onTapPlus: (Int) -> Unit = {},
+) {
     val sel = state.selectionFor(video)
     val duration = video.durationUs.coerceAtLeast(1)
     val removing = state.mode == com.videosplitter.app.data.ModeType.CUT_CENTER
     var start by remember(video.uri) { mutableLongStateOf(sel.rangeStartUs) }
     var end by remember(video.uri) { mutableLongStateOf(if (sel.rangeEndUs > 0) sel.rangeEndUs else duration) }
+    // Deleting a side segment changes the saved range: follow it.
+    LaunchedEffect(sel.rangeStartUs, sel.rangeEndUs) {
+        start = sel.rangeStartUs
+        end = if (sel.rangeEndUs > 0) sel.rangeEndUs else duration
+    }
     val scrollState = rememberScrollState()
     LaunchedEffect(jump) {
         if (jump > 0) scrollState.animateScrollTo(scrollState.maxValue)
@@ -799,6 +814,19 @@ private fun RangeStrip(video: VideoInfo, state: SplitUiState, controller: Previe
         Canvas(
             Modifier
                 .fillMaxSize()
+                .pointerInput(video.uri, start, end, removing, state.hideAllPlus) {
+                    detectTapGestures { o ->
+                        val t = (o.x * usPerPx).toLong()
+                        // "+" in the middle of the removed part: insert photo/video there.
+                        if (removing && !state.hideAllPlus && t in start..end) {
+                            onTapPlus(1)
+                        } else {
+                            // Tap left gray / middle / right gray to select that segment.
+                            onTapSegment(when { t < start -> 0; t > end -> 2; else -> 1 })
+                            controller.seekTo(t.coerceIn(0, duration))
+                        }
+                    }
+                }
                 .pointerInput(video.uri) {
                     var dragging = 0 // 1 = start handle, 2 = end handle
                     detectDragGestures(
@@ -829,6 +857,18 @@ private fun RangeStrip(video: VideoInfo, state: SplitUiState, controller: Previe
             val hw = 14.dp.toPx()
             drawRoundRect(VsColors.Yellow, topLeft = Offset(xs - hw / 2, top - 4.dp.toPx()), size = androidx.compose.ui.geometry.Size(hw, h + 8.dp.toPx()), cornerRadius = CornerRadius(hw / 2))
             drawRoundRect(VsColors.Yellow, topLeft = Offset(xe - hw / 2, top - 4.dp.toPx()), size = androidx.compose.ui.geometry.Size(hw, h + 8.dp.toPx()), cornerRadius = CornerRadius(hw / 2))
+            // Selected segment gets the yellow frame (left, middle or right).
+            val segX1 = when (state.rangeSegment) { 0 -> 0f; 2 -> xe; else -> xs }
+            val segX2 = when (state.rangeSegment) { 0 -> xs; 2 -> size.width; else -> xe }
+            drawRect(VsColors.Yellow, topLeft = Offset(segX1, top - 2.dp.toPx()), size = androidx.compose.ui.geometry.Size(segX2 - segX1, 3.dp.toPx()))
+            drawRect(VsColors.Yellow, topLeft = Offset(segX1, top + h), size = androidx.compose.ui.geometry.Size(segX2 - segX1, 3.dp.toPx()))
+            // "+" in the middle of the removed part (sides joined in the preview/export).
+            if (removing && !state.hideAllPlus) {
+                val cx = (xs + xe) / 2f; val cy = top + h / 2f; val r = 13.dp.toPx()
+                drawCircle(Color.White, radius = r, center = Offset(cx, cy))
+                drawLine(Color.Black, Offset(cx - r * 0.55f, cy), Offset(cx + r * 0.55f, cy), strokeWidth = 3.dp.toPx())
+                drawLine(Color.Black, Offset(cx, cy - r * 0.55f), Offset(cx, cy + r * 0.55f), strokeWidth = 3.dp.toPx())
+            }
             val p = controller.positionUs / usPerPx
             drawRect(Color.White, topLeft = Offset(p - 1.dp.toPx(), top - 2.dp.toPx()), size = androidx.compose.ui.geometry.Size(2.dp.toPx(), h + 4.dp.toPx()))
         }
