@@ -70,6 +70,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -206,6 +207,50 @@ fun VideoPreview(
                 modifier = Modifier.fillMaxSize(),
             )
             LayerOverlay(state, controller, onSelectLayer, onTransformLayer, onHandleLayer, onBeginGesture)
+            // Inserted photo/video/text shows in the preview when playback reaches its point.
+            val activeInsertion = state.insertionsFor(video).firstOrNull { ins ->
+                val boundary = state.currentPlans.firstOrNull { it.index == ins.afterPart }?.endUs
+                boundary != null && controller.positionUs in boundary until boundary + 2_500_000
+            }
+            if (activeInsertion != null) {
+                Box(
+                    Modifier.align(Alignment.Center).fillMaxWidth(0.72f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFFF7F1E6))
+                        .border(3.dp, VsColors.Yellow, RoundedCornerShape(16.dp))
+                        .padding(12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        activeInsertion.isText -> Text(
+                            activeInsertion.text, color = Color(0xFF3A2A1A),
+                            fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        )
+                        activeInsertion.isVideo -> VideoFrame(
+                            Uri.parse(activeInsertion.uri), 1_000_000,
+                            Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(10.dp)), widthPx = 480,
+                        )
+                        else -> {
+                            val bmp = remember(activeInsertion.uri) {
+                                runCatching {
+                                    context.contentResolver.openInputStream(Uri.parse(activeInsertion.uri))?.use {
+                                        android.graphics.BitmapFactory.decodeStream(it)
+                                    }
+                                }.getOrNull()
+                            }
+                            if (bmp != null) {
+                                androidx.compose.foundation.Image(
+                                    bmp.asImageBitmap(), null,
+                                    modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(10.dp)),
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                )
+                            } else {
+                                Text("🖼 Foto inserida", color = Color(0xFF3A2A1A), fontSize = 18.sp)
+                            }
+                        }
+                    }
+                }
+            }
             // While a layer is selected the controls step aside so every spot of the frame can be dragged.
             val editing = state.selectedLayerId != null
             Row(
@@ -247,13 +292,28 @@ fun VideoPreview(
                     var dragging by remember { mutableStateOf(false) }
                     var dragValue by remember { mutableFloatStateOf(0f) }
                     val dur = video.durationUs.coerceAtLeast(1)
+                    Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                    // Yellow marks where something was inserted/changed; video stays whole.
+                    state.insertionsFor(video).forEach { ins ->
+                        val boundary = state.currentPlans.firstOrNull { it.index == ins.afterPart }?.endUs
+                        if (boundary != null) {
+                            BoxWithConstraints(Modifier.fillMaxWidth().height(4.dp).align(Alignment.Center)) {
+                                Box(
+                                    Modifier.offset(x = maxWidth * (boundary.toFloat() / dur) - 7.dp)
+                                        .width(14.dp).height(4.dp)
+                                        .clip(RoundedCornerShape(2.dp)).background(VsColors.Yellow),
+                                )
+                            }
+                        }
+                    }
                     Slider(
                         value = if (dragging) dragValue else (controller.positionUs.toFloat() / dur).coerceIn(0f, 1f),
                         onValueChange = { dragging = true; dragValue = it },
                         onValueChangeFinished = { controller.seekTo((dragValue * dur).toLong()); dragging = false },
                         colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.3f)),
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    }
                     Text(
                         "${Formatters.clock(controller.positionUs)} · ${Formatters.clock(video.durationUs)}",
                         color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp,
@@ -703,6 +763,17 @@ private fun MarkerStrip(
                                     drawRect(VsColors.Yellow, topLeft = Offset(x1, stripTop), size = androidx.compose.ui.geometry.Size(3.dp.toPx(), 46.dp.toPx()))
                                     drawRect(VsColors.Yellow, topLeft = Offset(x2 - 3.dp.toPx(), stripTop), size = androidx.compose.ui.geometry.Size(3.dp.toPx(), 46.dp.toPx()))
                                 }
+                            }
+                            // Yellow band where media/text was inserted (change point).
+                            for (ins in insertions) {
+                                val boundary = plans.firstOrNull { it.index == ins.afterPart }?.endUs ?: continue
+                                if (boundary < startUs || boundary >= endUs) continue
+                                val x = (boundary - startUs) / usPerPx
+                                drawRect(
+                                    VsColors.Yellow.copy(alpha = 0.85f),
+                                    topLeft = Offset(x - 7.dp.toPx(), stripTop),
+                                    size = androidx.compose.ui.geometry.Size(14.dp.toPx(), 46.dp.toPx()),
+                                )
                             }
                             // playhead
                             val p = controller.positionUs

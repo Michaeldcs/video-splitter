@@ -742,10 +742,28 @@ private fun StyledTextPreview(style: TextLayer, rawText: String) {
     val offsetY = when (style.fx.anim) {
         1 -> -kotlin.math.abs(kotlin.math.sin(phase * Math.PI * 2)) * 14.0
         2 -> kotlin.math.sin(phase * Math.PI * 2) * 7.0
+        6 -> kotlin.math.sin(phase * Math.PI * 24) * 3.0
         else -> 0.0
     }
-    val scale = if (style.fx.anim == 3) 1f + (kotlin.math.sin(phase * Math.PI) * 0.22).toFloat() else 1f
-    val rotation = if (style.fx.anim == 2) (kotlin.math.sin(phase * Math.PI * 2) * 4).toFloat() else 0f
+    val offsetX = when (style.fx.anim) {
+        6 -> kotlin.math.cos(phase * Math.PI * 24) * 3.0
+        8 -> (phase * 2 - 1) * 60.0
+        else -> 0.0
+    }
+    val scale = when (style.fx.anim) {
+        3 -> 1f + (kotlin.math.sin(phase * Math.PI) * 0.22).toFloat()
+        7 -> 0.7f + phase * 0.6f
+        else -> 1f
+    }
+    val rotation = when (style.fx.anim) {
+        2 -> (kotlin.math.sin(phase * Math.PI * 2) * 4).toFloat()
+        5 -> phase * 360f
+        else -> 0f
+    }
+    val rainbow = listOf(
+        Color(0xFFFF375F), Color(0xFFFF9500), Color(0xFFFFD60A),
+        Color(0xFF30D158), Color(0xFF0A84FF), Color(0xFFBF5AF2),
+    )[(phase * 6).toInt().coerceIn(0, 5)]
     Box(
         Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(14.dp))
             .background(Color(0xFF101216)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
@@ -770,7 +788,7 @@ private fun StyledTextPreview(style: TextLayer, rawText: String) {
         }
         Box(
             Modifier
-                .offset(y = offsetY.dp)
+                .offset(x = offsetX.dp, y = offsetY.dp)
                 .graphicsLayer(scaleX = scale, scaleY = scale, rotationZ = rotation)
                 .clip(RoundedCornerShape(50))
                 .background(if (style.shape != com.videosplitter.core.TextShape.NONE) Color(style.shapeColor) else Color.Transparent)
@@ -800,7 +818,8 @@ private fun StyledTextPreview(style: TextLayer, rawText: String) {
             Text(
                 shown, fontFamily = composeFont(style.font), fontSize = 34.sp, maxLines = 2,
                 style = TextStyle.Default.merge(
-                    if (brush != null) androidx.compose.ui.text.SpanStyle(brush = brush, shadow = shadow)
+                    if (style.fx.anim == 9) androidx.compose.ui.text.SpanStyle(color = rainbow, shadow = shadow)
+                    else if (brush != null) androidx.compose.ui.text.SpanStyle(brush = brush, shadow = shadow)
                     else androidx.compose.ui.text.SpanStyle(color = Color(style.color), shadow = shadow),
                 ),
             )
@@ -847,7 +866,10 @@ private fun TextLookControls(style: TextLayer, vm: SplitViewModel) {
     Text("Tap an effect again to change its colour, or turn it off.", color = VsColors.TextTertiary, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
     SectionLabel("Animação da letra")
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(0 to "Parado", 1 to "⬆ Pulando", 2 to "〰 Onda", 3 to "💥 Explosão", 4 to "⌨ Digitando").forEach { (anim, label) ->
+        listOf(
+            0 to "Parado", 1 to "⬆ Pulando", 2 to "〰 Onda", 3 to "💥 Explosão", 4 to "⌨ Digitando",
+            5 to "🌀 Girando", 6 to "📳 Tremendo", 7 to "🔍 Zoom", 8 to "➡ Deslizando", 9 to "🌈 Arco-íris",
+        ).forEach { (anim, label) ->
             GlassPill(label, style.fx.anim == anim) { vm.setFx { it.copy(anim = anim) } }
         }
     }

@@ -199,6 +199,16 @@ object OverlayRenderer {
                 val s = 1f + (kotlin.math.sin((t % 1.2) / 1.2 * Math.PI) * 0.22).toFloat()
                 canvas.scale(s, s, r.centerX, r.centerY)
             }
+            5 -> canvas.rotate(((t % 1.6) / 1.6 * 360).toFloat(), r.centerX, r.centerY)
+            6 -> canvas.translate(
+                (kotlin.math.cos(t * Math.PI * 24) * size * 0.04).toFloat(),
+                (kotlin.math.sin(t * Math.PI * 24) * size * 0.04).toFloat(),
+            )
+            7 -> {
+                val s = 0.7f + ((t % 1.4) / 1.4 * 0.6).toFloat()
+                canvas.scale(s, s, r.centerX, r.centerY)
+            }
+            8 -> canvas.translate((((t % 1.8) / 1.8) * 2 - 1).toFloat() * size * 1.2f, 0f)
         }
         canvas.translate(r.left + (g.boxW - g.maxTextW) / 2f, r.top + (bodyH - g.textH) / 2f)
 

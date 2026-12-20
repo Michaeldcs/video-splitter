@@ -87,6 +87,20 @@ enum class TextTheme(
     MINIMAL("Minimal", TextFont.THIN, 0xFFFFFFFF.toInt(), TextShape.NONE, 0, TextFx(shadow = true)),
     NEWS("News", TextFont.CONDENSED, 0xFFFFFFFF.toInt(), TextShape.ROUNDED, 0xFFD70015.toInt(), TextFx(upper = true)),
     SUBTITLE("Subtitle", TextFont.MEDIUM, 0xFFFFD60A.toInt(), TextShape.NONE, 0, TextFx(outline = 0xFF000000.toInt())),
+    RAINBOW("Arco-íris", TextFont.BLACK, 0xFFFF375F.toInt(), TextShape.NONE, 0, TextFx(outline = 0xFFFFFFFF.toInt(), gradientTo = 0xFF0A84FF.toInt(), upper = true)),
+    BUBBLEGUM("Chiclete", TextFont.CASUAL_BOLD, 0xFFFF7EB9.toInt(), TextShape.PILL, 0xFFFFFFFF.toInt(), TextFx(shadow = true)),
+    HORROR("Terror", TextFont.SERIF_BOLD, 0xFFFF2A00.toInt(), TextShape.NONE, 0, TextFx(outline = 0xFF000000.toInt(), glow = 0xFF7A0000.toInt(), upper = true)),
+    CARTOON("Desenho", TextFont.CASUAL_BOLD, 0xFFFFD60A.toInt(), TextShape.BURST, 0xFF0A84FF.toInt(), TextFx(outline = 0xFF000000.toInt(), upper = true)),
+    METAL("Metal", TextFont.BLACK_ITALIC, 0xFFE8E8EC.toInt(), TextShape.NONE, 0, TextFx(outline = 0xFF222228.toInt(), gradientTo = 0xFF8E8E93.toInt(), upper = true)),
+    SUNSET_TXT("Pôr do sol", TextFont.CURSIVE_BOLD, 0xFFFFE14D.toInt(), TextShape.NONE, 0, TextFx(gradientTo = 0xFFFF375F.toInt(), glow = 0xFFFF7A00.toInt())),
+    OCEAN_TXT("Oceano", TextFont.MEDIUM, 0xFFBFF3FF.toInt(), TextShape.NONE, 0, TextFx(gradientTo = 0xFF0A84FF.toInt(), glow = 0xFF00B7FF.toInt())),
+    LAVENDER_TXT("Lavanda", TextFont.CURSIVE, 0xFFE4D7FF.toInt(), TextShape.NONE, 0, TextFx(glow = 0xFFBF5AF2.toInt(), gradientTo = 0xFF8A5CFF.toInt())),
+    MINT_TXT("Menta", TextFont.BOLD, 0xFFC8FFE8.toInt(), TextShape.PILL, 0xFF0B3D2E.toInt(), TextFx()),
+    CHERRY_TXT("Cereja", TextFont.BLACK, 0xFFFFD6DE.toInt(), TextShape.NONE, 0, TextFx(outline = 0xFF7A0022.toInt(), gradientTo = 0xFFFF375F.toInt(), upper = true)),
+    SKY("Céu", TextFont.LIGHT, 0xFFFFFFFF.toInt(), TextShape.NONE, 0, TextFx(glow = 0xFF7FD8FF.toInt(), shadow = true)),
+    PEACH("Pêssego", TextFont.CASUAL, 0xFFFFE3C8.toInt(), TextShape.PILL, 0xFFFF8A5C.toInt(), TextFx()),
+    GLITCH("Glitch", TextFont.MONO_BOLD, 0xFF00FFD5.toInt(), TextShape.NONE, 0, TextFx(outline = 0xFFFF2D95.toInt(), upper = true)),
+    ROYAL("Realeza", TextFont.SERIF_BOLD, 0xFFFFE9A8.toInt(), TextShape.ROUNDED, 0xFF2A1A4A.toInt(), TextFx(outline = 0xFF8A6A00.toInt())),
 }
 
 /** Shape drawn behind a text (or around it). */
