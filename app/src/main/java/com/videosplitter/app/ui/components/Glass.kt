@@ -339,8 +339,8 @@ fun RoundToolButton(
                 .drawBehind {
                     drawCircle(
                         Brush.radialGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent)),
-                        radius = size.minDimension * 0.42f,
-                        center = Offset(size.width * 0.34f, size.height * 0.26f),
+                        radius = this.size.minDimension * 0.42f,
+                        center = Offset(this.size.width * 0.34f, this.size.height * 0.26f),
                     )
                 },
             contentAlignment = Alignment.Center,
