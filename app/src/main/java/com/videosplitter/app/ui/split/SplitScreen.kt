@@ -261,7 +261,7 @@ fun SplitScreen(
                 }
                 GlassPill("📁 Arquivos", false, Modifier.weight(1f)) { filePicker.launch(VideoFileTypes) }
             }
-            VideoStrip(
+            if (!showTools) VideoStrip(
                 videos = state.videos,
                 selected = state.selected,
                 onSelect = vm::select,
