@@ -268,11 +268,11 @@ fun GlassPill(
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
                 )
             }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(text, color = fg, fontSize = 17.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+        Text(text, color = fg, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
         if (subtitle != null) Text(subtitle, color = fg.copy(alpha = 0.75f), fontSize = 11.sp, maxLines = 1)
     }
 }

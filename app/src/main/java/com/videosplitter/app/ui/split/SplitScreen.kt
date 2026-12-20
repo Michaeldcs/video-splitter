@@ -220,7 +220,7 @@ fun SplitScreen(
                 exit = fadeOut(tween(160)) + shrinkVertically(tween(220)),
             ) { LayerEditorCard(state, vm) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassPill("✨ Ferramentas de Edição", showTools, Modifier.weight(1f)) { showTools = !showTools }
+                GlassPill("✨ Ferramentas", showTools, Modifier.weight(1f)) { showTools = !showTools }
                 GlassPill("📁 Arquivos", true, Modifier.weight(1.1f)) { filePicker.launch(VideoFileTypes) }
             }
             VideoStrip(
@@ -260,123 +260,19 @@ fun SplitScreen(
                     else state.splitInfo + if (state.deletedFor(v).isNotEmpty()) " • ${state.deletedFor(v).size} parte(s) apagada(s)" else "",
                     color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp),
                 )
-                // Parts side by side with + between them, like the reference.
-                if (state.cutSelected && !state.usesRangeHandles && state.currentPlans.size > 1) {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        state.currentPlans.filter { it.index !in state.deletedFor(v) }.forEach { plan ->
-                            val deleted = plan.index in state.deletedFor(v)
-                            Column(
-                                Modifier.width(104.dp)
-                                    .border(
-                                        if (state.selectedPart == plan.index) 2.5.dp else 1.dp,
-                                        if (state.selectedPart == plan.index) VsColors.Yellow else Color.White.copy(alpha = 0.18f),
-                                        RoundedCornerShape(12.dp),
-                                    )
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .iosClickable { vm.selectPart(plan.index); controller.seekTo(plan.startUs) },
-                            ) {
-                                Box {
-                                    VideoFrame(v.uri, plan.startUs + plan.durationUs / 2, Modifier.fillMaxWidth().height(58.dp), widthPx = 220)
-                                    if (deleted) {
-                                        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.65f)), contentAlignment = Alignment.Center) {
-                                            Text("✕", color = Color(0xFFFF453A), fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
-                                Text(
-                                    "${Formatters.clock(plan.startUs)} - ${Formatters.clock(plan.endUs)}",
-                                    color = VsColors.Text, fontSize = 11.sp, maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                )
-                            }
-                            state.insertionsFor(v).filter { it.afterPart == plan.index }.forEach { ins ->
-                                Column(
-                                    Modifier.width(104.dp).border(1.dp, VsColors.Yellow.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                                        .clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f))
-                                        .padding(8.dp),
-                                ) {
-                                    Text(
-                                        when { ins.isText -> "✏️ Texto"; ins.isVideo -> "🎬 Vídeo"; else -> "🖼 Foto" },
-                                        color = VsColors.Text, fontSize = 13.sp, maxLines = 1,
-                                    )
-                                    if (ins.isText) Text(
-                                        ins.text,
-                                        color = VsColors.TextSecondary, fontSize = 11.sp, maxLines = 1,
-                                    )
-                                    Text(
-                                        "🗑 Excluir", color = Color(0xFFFF453A), fontSize = 12.sp,
-                                        modifier = Modifier.iosClickable { vm.removeInsertion(ins) }.padding(top = 4.dp),
-                                    )
-                                }
-                            }
-                            if (plan.index < state.currentPlans.size && !state.hideAllPlus && plan.index !in state.dismissedPlusFor(v)) {
-                                Box(
-                                    Modifier.size(30.dp).clip(CircleShape).border(1.5.dp, VsColors.Yellow, CircleShape)
-                                        .iosClickable { plusAfterPart = plan.index },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("+", color = VsColors.Yellow, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
+                // Compact action row, like the reference image.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    GlassPill("🗑 Excluir Parte", state.selectedPart != null, Modifier.weight(1.25f)) {
+                        if (state.selectedPart != null) vm.toggleDeleteSelectedPart()
                     }
-                    Text(
-                        "Vídeo dividido em ${state.currentPlans.size} partes. Toque em + para inserir mídia entre as partes.",
-                        color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp),
-                    )
+                    GlassPill("Excluir Laterais", false, Modifier.weight(1.25f)) { vm.keepSelectedOnly() }
+                    GlassPill("Aparar", state.cutSelected && state.mode == ModeType.TRIM, Modifier.weight(0.85f)) { vm.trimMode() }
+                    GlassPill("Efeitos", state.tool == Tool.EFFECTS, Modifier.weight(0.85f)) { showTools = true; vm.setTool(Tool.EFFECTS) }
+                    GlassPill("🗑", state.hideAllPlus, Modifier.weight(0.45f)) { vm.toggleHideAllPlus() }
                 }
-                // Selected cut part: delete it (it will not be exported/posted) or restore it.
-                val selPart = state.selectedPart
-                if (state.cutSelected && selPart != null && !state.usesRangeHandles) {
-                    val plan = state.currentPlans.firstOrNull { it.index == selPart }
-                    val deleted = selPart in state.deletedFor(v)
-                    Row(
-                        Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            "Parte $selPart" + (plan?.let { " • ${Formatters.clipLength(it.durationUs)}" } ?: "") +
-                                if (deleted) " (apagada)" else "",
-                            color = VsColors.Text, fontSize = 14.sp, modifier = Modifier.weight(1f),
-                        )
-                        GlassPill(if (deleted) "↩ Restaurar" else "🗑 Excluir Parte Selecionada", !deleted) { vm.toggleDeleteSelectedPart() }
-                    }
-                    GlassPill("🗑 Excluir as Laterais (manter selecionada)", false, Modifier.fillMaxWidth()) { vm.keepSelectedOnly() }
-                }
-                // Aparar segments: tap left/middle/right, then delete the selected one.
                 if (state.cutSelected && state.usesRangeHandles) {
-                    Row(
-                        Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            when (state.rangeSegment) {
-                                0 -> "Pedaço da esquerda selecionado"
-                                2 -> "Pedaço da direita selecionado"
-                                else -> "Pedaço do meio selecionado"
-                            },
-                            color = VsColors.Text, fontSize = 14.sp, modifier = Modifier.weight(1f),
-                        )
-                        GlassPill("🗑 Apagar este pedaço", true) { vm.deleteRangeSegment() }
-                    }
+                    GlassPill("🗑 Apagar este pedaço", true, Modifier.fillMaxWidth()) { vm.deleteRangeSegment() }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassPill("✂️ Aparar", state.cutSelected && state.mode == ModeType.TRIM, Modifier.weight(1f)) { vm.trimMode() }
-                    GlassPill("✨ Efeitos", state.tool == Tool.EFFECTS, Modifier.weight(1f)) { showTools = true; vm.setTool(Tool.EFFECTS) }
-                    GlassPill(if (state.hideAllPlus) "+ Mostrar" else "🗑 Remover +", state.hideAllPlus, Modifier.weight(1f)) { vm.toggleHideAllPlus() }
-                }
-                Text(
-                    "Posiciona a barra branca e toca em Dividir: o vídeo separa dali em partes, com um + entre elas.",
-                    color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp),
-                )
-                if (state.cutSelected && state.mode == ModeType.TRIM) Text("Arraste as alças amarelas: só esse pedaço é salvo. Toca em Aparar de novo pra limpar.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
-                if (state.cutSelected && state.mode == ModeType.CUT_CENTER && !state.twoClips) Text("Arraste as alças no pedaço que quer tirar: o antes e o depois são juntados automaticamente num vídeo só.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
             }
 
             AnimatedVisibility(
@@ -384,11 +280,10 @@ fun SplitScreen(
                 enter = fadeIn(tween(200)) + expandVertically(tween(300)),
                 exit = fadeOut(tween(160)) + shrinkVertically(tween(240)),
             ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlassPill("🖼 Galeria", false, Modifier.fillMaxWidth()) { picker.launch(VideoOnly) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Legenda / Figurinha-Emoji / Efeitos / Ajustes (labels as in the mockup) + Numerar
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                val b = 56.dp
+                val b = 44.dp
                 RoundToolButton("Legenda", state.tool == Tool.SUBTITLE, size = b, onClick = { vm.setTool(Tool.SUBTITLE) }) {
                     Text("Aa", color = VsColors.Text, fontSize = 22.sp, fontWeight = FontWeight.Medium)
                 }
@@ -453,15 +348,6 @@ fun SplitScreen(
                     Icon(Icons.Filled.ExpandMore, null, tint = VsColors.Yellow, modifier = Modifier.size(20.dp))
                 }
             }
-            Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(horizontal = 18.dp, vertical = 12.dp)) {
-                Text(state.batchSummary, color = VsColors.Text, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            }
-            if (state.needsReencode) {
-                Text(
-                    "Re-encoding: frame-exact cuts with your text, effects or size. Original resolution with nothing added is a fast lossless copy.",
-                    color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
             state.error?.let {
                 Text(it, color = VsColors.Danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp).iosClickable(haptic = false) { vm.clearError() })
             }
@@ -473,9 +359,6 @@ fun SplitScreen(
                 },
                 enabled = state.videos.isNotEmpty() && !state.exporting && state.totalClips > 0,
             ) { gate { vm.export(onExported) } }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                TextAction("Cancel", onClick = { if (state.videos.isNotEmpty()) showLeaveDialog = true else onBack() })
-            }
             Spacer(Modifier.height(12.dp))
         }
     }
