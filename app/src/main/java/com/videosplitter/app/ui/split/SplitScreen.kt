@@ -157,7 +157,7 @@ fun SplitScreen(
             ) { LayerEditorCard(state, vm) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassPill("🖼 Galeria", false, Modifier.weight(1f)) { picker.launch(VideoOnly) }
-                GlassPill("📁 Arquivos do telefone", true, Modifier.weight(1.35f)) { filePicker.launch(VideoFileTypes) }
+                GlassPill("📁 Arquivos", true, Modifier.weight(1.1f)) { filePicker.launch(VideoFileTypes) }
             }
             VideoStrip(
                 videos = state.videos,
@@ -229,13 +229,13 @@ fun SplitScreen(
                 }
             }
 
-            // 15s / 30s / 60s / Custom
+            // 15s / 30s / 60s / 90s (WhatsApp Status) / Custom
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val isDuration = state.mode == ModeType.DURATION
-                listOf(15.0, 30.0, 60.0).forEach { s ->
+                listOf(15.0, 30.0, 60.0, 90.0).forEach { s ->
                     GlassPill("${s.toInt()}s", isDuration && state.durationSeconds == s, Modifier.weight(1f)) { vm.setDurationPill(s) }
                 }
-                val custom = isDuration && state.durationSeconds !in listOf(15.0, 30.0, 60.0)
+                val custom = isDuration && state.durationSeconds !in listOf(15.0, 30.0, 60.0, 90.0)
                 GlassPill(if (custom) Formatters.clipLength((state.durationSeconds * 1_000_000).toLong()) else "Custom", custom, Modifier.weight(1.3f)) { showCustom = true }
             }
 
@@ -769,7 +769,7 @@ private fun Stepper(label: String, value: Int, onMinus: () -> Unit, onPlus: () -
 
 @Composable
 private fun CustomDurationDialog(current: Double, onDismiss: () -> Unit, onConfirm: (Double) -> Unit) {
-    var text by remember { mutableStateOf(if (current in listOf(15.0, 30.0, 60.0)) "" else current.toInt().toString()) }
+    var text by remember { mutableStateOf(if (current in listOf(15.0, 30.0, 60.0, 90.0)) "" else current.toInt().toString()) }
     val seconds = parseDuration(text)
     AlertDialog(
         onDismissRequest = onDismiss,

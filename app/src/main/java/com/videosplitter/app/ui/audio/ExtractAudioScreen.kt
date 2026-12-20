@@ -80,7 +80,7 @@ fun ExtractAudioScreen(
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassPill("🖼 Galeria", false, Modifier.weight(1f)) { picker.launch(VideoOnly) }
-                GlassPill("📁 Arquivos do telefone", true, Modifier.weight(1.35f)) { filePicker.launch(VideoFileTypes) }
+                GlassPill("📁 Arquivos", true, Modifier.weight(1.1f)) { filePicker.launch(VideoFileTypes) }
             }
             // Selected video card (tap to choose another)
             GlassCard(onClick = { picker.launch(VideoOnly) }, modifier = Modifier.fillMaxWidth()) {
