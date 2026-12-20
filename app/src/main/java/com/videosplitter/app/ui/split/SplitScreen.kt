@@ -5,6 +5,11 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -25,6 +30,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -617,6 +624,7 @@ private fun SubtitlePanel(state: SplitUiState, vm: SplitViewModel) {
             Text("+ Add text", color = VsColors.Yellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.iosClickable { vm.addTextLayer() })
         }
         LayerChips(state, vm)
+        StyledTextPreview(style, sel?.text?.ifBlank { null } ?: "oi")
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -657,6 +665,7 @@ private fun NumberPanel(state: SplitUiState, vm: SplitViewModel) {
             YellowButton("NUMBER ALL CLIPS") { vm.numberAllClips() }
             return@Column
         }
+        StyledTextPreview(n.asTextFor(1), ClipNumbering.label(n.template.ifBlank { "parte 1" }, 1))
         Text("Number text", color = VsColors.TextTertiary, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 12.dp, vertical = 10.dp),
@@ -697,6 +706,94 @@ private val outlineColors = listOf(0, 0xFF000000, 0xFFFFFFFF, 0xFFFFD60A, 0xFFFF
 private val glowColors = listOf(0, 0xFF00E5FF, 0xFFFF2D95, 0xFFFFD60A, 0xFF30D158, 0xFFBF5AF2, 0xFFFFFFFF).map { it.toInt() }
 private val gradientColors = listOf(0, 0xFFC98A00, 0xFFFF2A00, 0xFF8A5CFF, 0xFF0A84FF, 0xFF30D158, 0xFFFF375F).map { it.toInt() }
 
+/**
+ * Live preview of exactly how the typed word will look: font, colour/gradient,
+ * outline, glow, shape and letter animation, on a dark box like the video.
+ */
+@Composable
+private fun StyledTextPreview(style: TextLayer, rawText: String) {
+    val text = if (style.fx.upper) rawText.uppercase() else rawText
+    val transition = rememberInfiniteTransition(label = "letterAnim")
+    val phase by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart),
+        label = "phase",
+    )
+    val shown = if (style.fx.anim == 4 && text.isNotEmpty()) {
+        val chars = ((phase * (text.length + 2)).toInt()).coerceIn(1, text.length)
+        text.take(chars)
+    } else text
+    val offsetY = when (style.fx.anim) {
+        1 -> -kotlin.math.abs(kotlin.math.sin(phase * Math.PI * 2)) * 14.0
+        2 -> kotlin.math.sin(phase * Math.PI * 2) * 7.0
+        else -> 0.0
+    }
+    val scale = if (style.fx.anim == 3) 1f + (kotlin.math.sin(phase * Math.PI) * 0.22).toFloat() else 1f
+    val rotation = if (style.fx.anim == 2) (kotlin.math.sin(phase * Math.PI * 2) * 4).toFloat() else 0f
+    Box(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF101216)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+            .height(92.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (style.fx.anim == 3) {
+            Canvas(Modifier.fillMaxSize()) {
+                val cx = size.width / 2f; val cy = size.height / 2f
+                val burstColor = if (style.fx.glow != 0) Color(style.fx.glow) else VsColors.Yellow
+                for (i in 0 until 12) {
+                    val ang = i * Math.PI / 6.0
+                    val r1 = 46f + phase * 70f; val r2 = r1 + 26f
+                    drawLine(
+                        burstColor.copy(alpha = 1f - phase),
+                        androidx.compose.ui.geometry.Offset(cx + (kotlin.math.cos(ang) * r1).toFloat(), cy + (kotlin.math.sin(ang) * r1).toFloat()),
+                        androidx.compose.ui.geometry.Offset(cx + (kotlin.math.cos(ang) * r2).toFloat(), cy + (kotlin.math.sin(ang) * r2).toFloat()),
+                        strokeWidth = 5f, cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    )
+                }
+            }
+        }
+        Box(
+            Modifier
+                .offset(y = offsetY.dp)
+                .graphicsLayer(scaleX = scale, scaleY = scale, rotationZ = rotation)
+                .clip(RoundedCornerShape(50))
+                .background(if (style.shape != com.videosplitter.core.TextShape.NONE) Color(style.shapeColor) else Color.Transparent)
+                .padding(horizontal = 22.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val brush = if (style.fx.gradientTo != 0) {
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(style.color), Color(style.fx.gradientTo)))
+            } else null
+            // Outline pass behind, glow via shadow, then the fill.
+            if (style.fx.outline != 0) {
+                Text(
+                    shown, fontFamily = composeFont(style.font), fontSize = 34.sp, maxLines = 2,
+                    style = TextStyle(
+                        color = Color(style.fx.outline),
+                        drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 7f),
+                    ),
+                )
+            }
+            Text(
+                shown, fontFamily = composeFont(style.font), fontSize = 34.sp, maxLines = 2,
+                style = TextStyle(
+                    brush = brush,
+                    color = if (brush == null) Color(style.color) else Color.Unspecified,
+                    shadow = when {
+                        style.fx.glow != 0 -> androidx.compose.ui.graphics.Shadow(Color(style.fx.glow), blurRadius = 26f)
+                        style.fx.shadow -> androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.8f), offset = androidx.compose.ui.geometry.Offset(2f, 4f), blurRadius = 8f)
+                        else -> null
+                    },
+                ),
+            )
+        }
+        Text(
+            "É assim que vai ficar", color = VsColors.TextTertiary, fontSize = 11.sp,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp),
+        )
+    }
+}
+
 /** Themes, fonts, shapes, effects and colours: shared by the text and number tools. */
 @Composable
 private fun TextLookControls(style: TextLayer, vm: SplitViewModel) {
@@ -730,6 +827,12 @@ private fun TextLookControls(style: TextLayer, vm: SplitViewModel) {
         if (fx != TextFx()) GlassPill("Clear", false) { vm.setFx { TextFx() } }
     }
     Text("Tap an effect again to change its colour, or turn it off.", color = VsColors.TextTertiary, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+    SectionLabel("Animação da letra")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(0 to "Parado", 1 to "⬆ Pulando", 2 to "〰 Onda", 3 to "💥 Explosão", 4 to "⌨ Digitando").forEach { (anim, label) ->
+            GlassPill(label, style.fx.anim == anim) { vm.setFx { it.copy(anim = anim) } }
+        }
+    }
     SectionLabel("Shape")
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextShape.entries.forEach { sh ->

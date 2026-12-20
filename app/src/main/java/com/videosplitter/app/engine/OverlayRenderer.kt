@@ -55,7 +55,7 @@ object OverlayRenderer {
         val canvas = Canvas(bmp)
         // Number layers change from clip to clip ("parte 2", "parte 3"…), so they are drawn per clip.
         val n = spec.clipNumber ?: 1
-        for (layer in spec.layers) if (layer is NumberLayer && visibleAt(layer, elapsedUs)) runCatching { drawLayer(canvas, width, height, layer, clipNumber = n) }
+        for (layer in spec.layers) if (layer is NumberLayer && visibleAt(layer, elapsedUs)) runCatching { drawLayer(canvas, width, height, layer, clipNumber = n, elapsedUs = elapsedUs) }
         if (spec.counterCircle) spec.clipNumber?.let { drawCounter(canvas, width, height, it) }
         return bmp
     }
@@ -64,7 +64,7 @@ object OverlayRenderer {
     fun renderLayers(width: Int, height: Int, spec: OverlaySpec, elapsedUs: Long = 0L): Bitmap {
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        for (layer in spec.layers) if (layer !is NumberLayer && visibleAt(layer, elapsedUs)) runCatching { drawLayer(canvas, width, height, layer) }
+        for (layer in spec.layers) if (layer !is NumberLayer && visibleAt(layer, elapsedUs)) runCatching { drawLayer(canvas, width, height, layer, elapsedUs = elapsedUs) }
         return bmp
     }
 
@@ -77,15 +77,15 @@ object OverlayRenderer {
      * Draws one layer on [canvas] for a [w] x [h] frame starting at (0, 0). Used by the export
      * and, unchanged, by the live preview, so what you place is what you get.
      */
-    fun drawLayer(canvas: Canvas, w: Int, h: Int, layer: OverlayLayer, images: ImageSource? = null, clipNumber: Int = 1) {
-        if (layer is NumberLayer) return drawLayer(canvas, w, h, layer.asTextFor(clipNumber), images)
+    fun drawLayer(canvas: Canvas, w: Int, h: Int, layer: OverlayLayer, images: ImageSource? = null, clipNumber: Int = 1, elapsedUs: Long = 0L) {
+        if (layer is NumberLayer) return drawLayer(canvas, w, h, layer.asTextFor(clipNumber), images, elapsedUs = elapsedUs)
         val r = bounds(w, h, layer)
         // Opacity applies to the whole layer (shape + text together), rotation turns it around its centre.
         val alpha = (layer.opacity.coerceIn(0f, 1f) * 255).roundToInt()
         val saved = if (alpha < 255) canvas.saveLayerAlpha(null, alpha) else canvas.save()
         if (layer.rotation != 0f) canvas.rotate(layer.rotation, r.centerX, r.centerY)
         when (layer) {
-            is TextLayer -> drawText(canvas, w, h, layer)
+            is TextLayer -> drawText(canvas, w, h, layer, elapsedUs)
             is EmojiLayer -> drawEmoji(canvas, w, h, layer)
             is ImageLayer -> drawImage(canvas, w, h, layer, images)
             is NumberLayer -> Unit // turned into a TextLayer above
@@ -151,8 +151,16 @@ object OverlayRenderer {
      * Shape, then the text in passes: glow (coloured halo), outline (stroke), and the fill
      * (solid or top-to-bottom gradient, with an optional drop shadow).
      */
-    private fun drawText(canvas: Canvas, w: Int, h: Int, l: TextLayer) {
-        val g = textGeometry(w, h, l) ?: return
+    private fun drawText(canvas: Canvas, w: Int, h: Int, l: TextLayer, elapsedUs: Long = 0L) {
+        // Letter animation (CapCut-style): transform the whole text by the clock.
+        val t = elapsedUs / 1_000_000.0
+        val animLayer = if (l.fx.anim == 4 && l.shownText.isNotEmpty()) {
+            val cycle = (t % 2.0) / 2.0
+            val chars = (cycle * (l.shownText.length + 2)).toInt().coerceIn(1, l.shownText.length)
+            l.copy(text = l.shownText.take(chars))
+        } else l
+        val g = textGeometry(w, h, animLayer) ?: return
+        val l = animLayer
         val r = g.rect
         val size = g.size
         val fx = l.fx
@@ -162,7 +170,36 @@ object OverlayRenderer {
         }
         // Text block centred in the box (the bubble's body is the top 80%).
         val bodyH = if (l.shape == TextShape.BUBBLE) g.boxH * 0.8f else g.boxH
+        // Explosion burst behind the letters.
+        if (fx.anim == 3) {
+            val phase = ((t % 1.2) / 1.2).toFloat()
+            val cx = r.centerX; val cy = r.centerY
+            val burst = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (fx.glow != 0) fx.glow else 0xFFFFD60A.toInt()
+                style = Paint.Style.STROKE; strokeWidth = size * 0.08f; strokeCap = Paint.Cap.ROUND
+                alpha = ((1f - phase) * 255).toInt().coerceIn(0, 255)
+            }
+            for (i in 0 until 12) {
+                val ang = i * Math.PI / 6.0
+                val r1 = size * (0.9f + phase * 1.6f); val r2 = r1 + size * 0.45f
+                canvas.drawLine(
+                    cx + (kotlin.math.cos(ang) * r1).toFloat(), cy + (kotlin.math.sin(ang) * r1).toFloat(),
+                    cx + (kotlin.math.cos(ang) * r2).toFloat(), cy + (kotlin.math.sin(ang) * r2).toFloat(), burst,
+                )
+            }
+        }
         canvas.save()
+        when (fx.anim) {
+            1 -> canvas.translate(0f, (-kotlin.math.abs(kotlin.math.sin(t * Math.PI * 2)) * size * 0.35).toFloat())
+            2 -> {
+                canvas.translate(0f, (kotlin.math.sin(t * Math.PI * 2) * size * 0.18).toFloat())
+                canvas.rotate((kotlin.math.sin(t * Math.PI * 2) * 4).toFloat(), r.centerX, r.centerY)
+            }
+            3 -> {
+                val s = 1f + (kotlin.math.sin((t % 1.2) / 1.2 * Math.PI) * 0.22).toFloat()
+                canvas.scale(s, s, r.centerX, r.centerY)
+            }
+        }
         canvas.translate(r.left + (g.boxW - g.maxTextW) / 2f, r.top + (bodyH - g.textH) / 2f)
 
         if (fx.glow != 0) {

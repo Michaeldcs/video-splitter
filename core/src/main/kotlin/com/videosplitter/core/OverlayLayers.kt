@@ -50,14 +50,16 @@ data class TextFx(
     val glow: Int = 0,
     val gradientTo: Int = 0,
     val upper: Boolean = false,
+    /** Letter animation: 0 parado, 1 pulando, 2 onda, 3 explosão, 4 digitando. */
+    val anim: Int = 0,
 ) {
-    fun encode(): String = listOf(outline, if (shadow) 1 else 0, glow, gradientTo, if (upper) 1 else 0).joinToString(",")
+    fun encode(): String = listOf(outline, if (shadow) 1 else 0, glow, gradientTo, if (upper) 1 else 0, anim).joinToString(",")
 
     companion object {
         fun decode(s: String?): TextFx {
             val p = s?.split(',')?.mapNotNull { it.toIntOrNull() } ?: return TextFx()
             if (p.size < 5) return TextFx()
-            return TextFx(p[0], p[1] == 1, p[2], p[3], p[4] == 1)
+            return TextFx(p[0], p[1] == 1, p[2], p[3], p[4] == 1, anim = p.getOrElse(5) { 0 })
         }
     }
 }

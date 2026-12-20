@@ -11,7 +11,17 @@ enum class VideoEffect(val label: String) {
     VIVID("Vivid"),
     WARM("Warm"),
     COOL("Cool"),
-    FADE("Fade");
+    FADE("Fade"),
+    CINEMA("Cinema"),
+    DRAMATIC("Dramático"),
+    SUNSET("Pôr do sol"),
+    OCEAN("Oceano"),
+    ROSE("Rosé"),
+    GOLDEN("Dourado"),
+    NOIR("Noir"),
+    RETRO("Retrô"),
+    CYBER("Cyber"),
+    PASTEL("Pastel");
 }
 
 object ColorMatrices {
@@ -49,6 +59,16 @@ object ColorMatrices {
         VideoEffect.WARM -> fromRows(floatArrayOf(1.10f, 0f, 0f), floatArrayOf(0f, 1.02f, 0f), floatArrayOf(0f, 0f, 0.88f))
         VideoEffect.COOL -> fromRows(floatArrayOf(0.90f, 0f, 0f), floatArrayOf(0f, 1.0f, 0f), floatArrayOf(0f, 0f, 1.12f))
         VideoEffect.FADE -> multiply(saturation(0.6f), fromRows(floatArrayOf(0.9f, 0f, 0f), floatArrayOf(0f, 0.9f, 0f), floatArrayOf(0f, 0f, 0.9f)))
+        VideoEffect.CINEMA -> multiply(saturation(0.85f), fromRows(floatArrayOf(0.96f, 0.04f, 0f), floatArrayOf(0f, 1.0f, 0.02f), floatArrayOf(0.02f, 0f, 1.08f)))
+        VideoEffect.DRAMATIC -> multiply(saturation(1.25f), fromRows(floatArrayOf(1.12f, 0f, 0f), floatArrayOf(0f, 1.08f, 0f), floatArrayOf(0f, 0f, 1.12f)))
+        VideoEffect.SUNSET -> multiply(saturation(1.2f), fromRows(floatArrayOf(1.18f, 0.05f, 0f), floatArrayOf(0.02f, 0.98f, 0f), floatArrayOf(0f, 0f, 0.78f)))
+        VideoEffect.OCEAN -> multiply(saturation(1.15f), fromRows(floatArrayOf(0.82f, 0f, 0.05f), floatArrayOf(0f, 1.05f, 0.05f), floatArrayOf(0.05f, 0.05f, 1.18f)))
+        VideoEffect.ROSE -> multiply(saturation(1.1f), fromRows(floatArrayOf(1.12f, 0f, 0.04f), floatArrayOf(0.03f, 0.94f, 0.02f), floatArrayOf(0.02f, 0f, 1.05f)))
+        VideoEffect.GOLDEN -> multiply(saturation(1.15f), fromRows(floatArrayOf(1.15f, 0.06f, 0f), floatArrayOf(0.02f, 1.04f, 0f), floatArrayOf(0f, 0f, 0.82f)))
+        VideoEffect.NOIR -> multiply(saturation(0f), fromRows(floatArrayOf(1.18f, 0f, 0f), floatArrayOf(0f, 1.18f, 0f), floatArrayOf(0f, 0f, 1.18f)))
+        VideoEffect.RETRO -> multiply(saturation(0.75f), fromRows(floatArrayOf(1.08f, 0.08f, 0f), floatArrayOf(0.04f, 0.98f, 0.02f), floatArrayOf(0f, 0.04f, 0.85f)))
+        VideoEffect.CYBER -> multiply(saturation(1.5f), fromRows(floatArrayOf(1.05f, 0f, 0.12f), floatArrayOf(0f, 1.08f, 0.08f), floatArrayOf(0.12f, 0f, 1.2f)))
+        VideoEffect.PASTEL -> multiply(saturation(0.55f), fromRows(floatArrayOf(1.04f, 0.03f, 0.03f), floatArrayOf(0.03f, 1.04f, 0.03f), floatArrayOf(0.03f, 0.03f, 1.06f)))
     }
 
     /** Column-major 4x4 multiply: result = a * b (b is applied first). */

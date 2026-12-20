@@ -171,7 +171,19 @@ class TranscodeEngine(private val context: Context) {
                     else -> null
                 }
             }.distinct().sorted()
-            val overlay: TextureOverlay = if (timedSeconds.isEmpty()) {
+            val animated = r.overlay.layers.any { layer ->
+                when (layer) {
+                    is TextLayer -> layer.fx.anim != 0
+                    is NumberLayer -> layer.fx.anim != 0
+                    else -> false
+                }
+            }
+            val overlay: TextureOverlay = if (animated) {
+                // Animated letters: re-render the overlay every 100ms bucket.
+                AnimatedBitmapOverlay { elapsedUs ->
+                    OverlayRenderer.render(size.width, size.height, r.overlay, elapsedUs = elapsedUs)
+                }
+            } else if (timedSeconds.isEmpty()) {
                 val bitmap = OverlayRenderer.render(size.width, size.height, r.overlay, baseLayers(size, r.overlay))
                 BitmapOverlay.createStaticBitmapOverlay(bitmap)
             } else {
@@ -189,6 +201,20 @@ class TranscodeEngine(private val context: Context) {
     }
 }
 
+
+/** Animated-letter overlay: renders on demand, cached per 100ms bucket. */
+@OptIn(UnstableApi::class)
+private class AnimatedBitmapOverlay(
+    private val render: (Long) -> android.graphics.Bitmap,
+) : BitmapOverlay() {
+    private val cache = mutableMapOf<Long, android.graphics.Bitmap>()
+    override fun getBitmap(presentationTimeUs: Long): android.graphics.Bitmap {
+        val bucket = presentationTimeUs / 100_000L
+        return cache.getOrPut(bucket) { render(bucket * 100_000L) }
+    }
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
+        StaticOverlaySettings.Builder().build()
+}
 
 /** Bitmap overlay whose picture changes at chosen presentation times (text/number expiry). */
 @OptIn(UnstableApi::class)
