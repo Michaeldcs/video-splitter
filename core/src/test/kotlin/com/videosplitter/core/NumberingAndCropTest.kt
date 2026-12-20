@@ -42,8 +42,8 @@ class NumberingAndCropTest {
 
     @Test fun `effects, number and crop survive save and restore`() {
         val layers = listOf(
-            TextLayer("t", "Hello", fx = TextFx(outline = 0xFF000000.toInt(), shadow = true, glow = 0xFF00E5FF.toInt(), gradientTo = 0xFFFF0000.toInt(), upper = true)),
-            NumberLayer("n", "parte 2", font = TextFont.SERIF_BOLD, fx = TextTheme.GOLD.fx, rotation = 15f),
+            TextLayer("t", "Hello", showSeconds = 5.0, fx = TextFx(outline = 0xFF000000.toInt(), shadow = true, glow = 0xFF00E5FF.toInt(), gradientTo = 0xFFFF0000.toInt(), upper = true)),
+            NumberLayer("n", "parte 2", font = TextFont.SERIF_BOLD, fx = TextTheme.GOLD.fx, rotation = 15f, showSeconds = 3.0),
             ImageLayer("i", "/p.png", false, 1.5f, crop = CropRect(0.1f, 0.2f, 0.7f, 0.9f)),
         )
         assertEquals(layers, LayerCodec.decode(LayerCodec.encode(layers)))

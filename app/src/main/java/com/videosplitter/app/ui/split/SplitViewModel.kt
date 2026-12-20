@@ -170,6 +170,10 @@ class SplitViewModel : ViewModel() {
     fun setQuantity(n: Int) = _state.update { it.copy(quantity = n.coerceIn(1, 999)) }
     fun setFileSize(mb: Int) = _state.update { it.copy(fileSizeMb = mb.coerceIn(1, 4000)) }
     fun setTwoClips(v: Boolean) = _state.update { it.copy(twoClips = v) }
+    /** Aparar: save only the range between the yellow handles. */
+    fun trimMode() = _state.update { it.copy(mode = ModeType.TRIM) }
+    /** Juntar partes: remove the selected middle and join before + after into one file. */
+    fun joinPartsMode() = _state.update { it.copy(mode = ModeType.CUT_CENTER, twoClips = false) }
     fun setResolution(r: Resolution) = _state.update { it.copy(resolution = r) }
     fun setClipSequence(v: Boolean) = _state.update { it.copy(clipSequence = v) }
 
@@ -278,6 +282,19 @@ class SplitViewModel : ViewModel() {
     fun setNumberTemplate(text: String) {
         val n = _state.value.numberLayer ?: return
         updateLayer(n.id, key = "number:${n.id}") { (it as NumberLayer).copy(template = text.take(40)) }
+    }
+
+    /** How long the selected text/number stays on screen at the start of each clip (0 = always). */
+    fun setShowSeconds(seconds: Double) {
+        val sel = _state.value.selectedLayer ?: return
+        val v = seconds.coerceIn(0.0, 90.0)
+        updateLayer(sel.id) { l ->
+            when (l) {
+                is TextLayer -> l.copy(showSeconds = v)
+                is NumberLayer -> l.copy(showSeconds = v)
+                else -> l
+            }
+        }
     }
 
     fun removeNumbering() = mutate { s ->

@@ -14,6 +14,8 @@ import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.OverlaySettings
+import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
 import androidx.media3.effect.TextureOverlay
@@ -31,6 +33,8 @@ import com.google.common.collect.ImmutableList
 import com.videosplitter.core.ColorMatrices
 import com.videosplitter.core.Size
 import com.videosplitter.core.TimeRange
+import com.videosplitter.core.NumberLayer
+import com.videosplitter.core.TextLayer
 import com.videosplitter.core.VideoEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -160,10 +164,40 @@ class TranscodeEngine(private val context: Context) {
         if (adj.saturation != 0f) list += HslAdjustment.Builder().adjustSaturation(adj.saturation.coerceIn(-100f, 100f)).build()
         if (!r.overlay.isEmpty) {
             val size = r.outputSize ?: r.sourceDisplaySize
-            val bitmap = OverlayRenderer.render(size.width, size.height, r.overlay, baseLayers(size, r.overlay))
-            val overlay: TextureOverlay = BitmapOverlay.createStaticBitmapOverlay(bitmap)
+            val timedSeconds = r.overlay.layers.mapNotNull { layer ->
+                when (layer) {
+                    is TextLayer -> layer.showSeconds.takeIf { it > 0.0 }
+                    is NumberLayer -> layer.showSeconds.takeIf { it > 0.0 }
+                    else -> null
+                }
+            }.distinct().sorted()
+            val overlay: TextureOverlay = if (timedSeconds.isEmpty()) {
+                val bitmap = OverlayRenderer.render(size.width, size.height, r.overlay, baseLayers(size, r.overlay))
+                BitmapOverlay.createStaticBitmapOverlay(bitmap)
+            } else {
+                // One pre-rendered bitmap per visibility segment: at each chosen second,
+                // that text/number disappears and the next bitmap takes over.
+                val startsUs = listOf(0L) + timedSeconds.map { (it * 1_000_000.0).toLong() }
+                val segments = startsUs.map { startUs ->
+                    startUs to OverlayRenderer.render(size.width, size.height, r.overlay, elapsedUs = startUs)
+                }
+                TimedBitmapOverlay(segments)
+            }
             list += OverlayEffect(ImmutableList.of(overlay))
         }
         return list
     }
+}
+
+
+/** Bitmap overlay whose picture changes at chosen presentation times (text/number expiry). */
+@OptIn(UnstableApi::class)
+private class TimedBitmapOverlay(
+    private val segments: List<Pair<Long, android.graphics.Bitmap>>,
+) : BitmapOverlay() {
+    override fun getBitmap(presentationTimeUs: Long): android.graphics.Bitmap =
+        segments.lastOrNull { presentationTimeUs >= it.first }?.second ?: segments.first().second
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
+        StaticOverlaySettings.Builder().build()
 }

@@ -17,6 +17,10 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -51,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -96,6 +101,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.videosplitter.app.engine.OverlayRenderer
 import com.videosplitter.app.media.VideoInfo
+import com.videosplitter.app.ui.components.GlassPill
 import com.videosplitter.app.ui.components.VideoFrame
 import com.videosplitter.app.ui.components.glass
 import com.videosplitter.app.ui.components.iosClickable
@@ -106,6 +112,7 @@ import com.videosplitter.core.ColorMatrices
 import com.videosplitter.core.Formatters
 import com.videosplitter.core.VideoEffect
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.roundToInt
@@ -198,7 +205,7 @@ fun VideoPreview(
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-            LayerOverlay(state, onSelectLayer, onTransformLayer, onHandleLayer, onBeginGesture)
+            LayerOverlay(state, controller, onSelectLayer, onTransformLayer, onHandleLayer, onBeginGesture)
             // While a layer is selected the controls step aside so every spot of the frame can be dragged.
             val editing = state.selectedLayerId != null
             Row(
@@ -265,6 +272,7 @@ fun VideoPreview(
 @Composable
 private fun LayerOverlay(
     state: SplitUiState,
+    controller: PreviewController,
     onSelect: (String?) -> Unit,
     onTransform: (String, Float, Float, Float, Float) -> Unit,
     onHandle: (String, Float, Float) -> Unit,
@@ -359,7 +367,24 @@ private fun LayerOverlay(
                 nc.save()
                 nc.translate(left, top)
                 nc.clipRect(0f, 0f, fw, fh)
-                state.layers.forEach { runCatching { OverlayRenderer.drawLayer(nc, frameW, frameH, it, images) } }
+                // Timed text/number: visible only in the first chosen seconds of the current clip.
+                // The selected layer stays visible so it can still be dragged/edited.
+                val pos = controller.positionUs
+                var elapsedInClip = 0L
+                for (plan in state.currentPlans) {
+                    var acc = 0L
+                    var found = false
+                    for (r in plan.ranges) {
+                        if (pos in r.startUs until r.endUs) { elapsedInClip = acc + (pos - r.startUs); found = true; break }
+                        acc += r.durationUs
+                    }
+                    if (found) break
+                }
+                state.layers.forEach { layer ->
+                    if (layer.id == selectedId || OverlayRenderer.visibleAt(layer, elapsedInClip)) {
+                        runCatching { OverlayRenderer.drawLayer(nc, frameW, frameH, layer, images) }
+                    }
+                }
                 if (counter) OverlayRenderer.drawCounter(nc, frameW, frameH, 1)
                 nc.restore()
             }
@@ -506,12 +531,39 @@ fun Filmstrip(
     onLongPress: (Long) -> Unit,
     onRangeChange: (Long, Long) -> Unit,
 ) {
-    if (state.usesRangeHandles) RangeStrip(video, state, controller, onRangeChange)
-    else MarkerStrip(video, plans, controller, onLongPress)
+    var zoom by remember(video.uri) { mutableFloatStateOf(1f) }
+    var jump by remember(video.uri) { mutableStateOf(0) } // +n = go to end, -n = go to start
+    val transformState = rememberTransformableState { zoomChange, _, _ ->
+        zoom = (zoom * zoomChange).coerceIn(0.04f, 16f)
+    }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlassPill("−", false) { zoom = (zoom / 1.6f).coerceAtLeast(0.04f) }
+            GlassPill("Tudo", zoom <= 0.05f) { zoom = 0.04f }
+            Text(
+                "🔍 ${String.format("%.1f", zoom)}x  •  pinça pra aumentar/diminuir",
+                color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.weight(1f),
+            )
+            GlassPill("+", false) { zoom = (zoom * 1.6f).coerceAtMost(16f) }
+            GlassPill("Fim ⏭", false) {
+                if (zoom < 1f) zoom = 1f
+                controller.seekTo((video.durationUs - 1_000_000L).coerceAtLeast(0L))
+                jump = if (jump > 0) jump + 1 else 1
+            }
+        }
+        Box(Modifier.transformable(transformState, lockRotation = true)) {
+            if (state.usesRangeHandles) RangeStrip(video, state, controller, onRangeChange, zoom, jump)
+            else MarkerStrip(video, plans, controller, onLongPress, zoom, jump)
+        }
+    }
 }
 
 @Composable
-private fun MarkerStrip(video: VideoInfo, plans: List<ClipPlan>, controller: PreviewController, onLongPress: (Long) -> Unit) {
+private fun MarkerStrip(video: VideoInfo, plans: List<ClipPlan>, controller: PreviewController, onLongPress: (Long) -> Unit, zoom: Float = 1f, jump: Int = 0) {
     val density = LocalDensity.current
     val duration = video.durationUs.coerceAtLeast(1)
     val bounds = remember(plans) { (plans.map { it.startUs } + duration).distinct().sorted() }
@@ -519,12 +571,17 @@ private fun MarkerStrip(video: VideoInfo, plans: List<ClipPlan>, controller: Pre
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val viewportPx = with(density) { maxWidth.toPx() }
         // one clip ≈ a third of the screen, but never narrower than the screen in total
-        val usPerPx = maxOf(typicalClip / (viewportPx / 3f), 1f).let { minOf(it, duration / viewportPx) }
+        val baseUsPerPx = maxOf(typicalClip / (viewportPx / 3f), 1f).let { minOf(it, duration / viewportPx) }
+        val usPerPx = (baseUsPerPx / zoom.coerceAtLeast(0.04f)).coerceAtLeast(1f)
         val cellDp = 56.dp
         val cellPx = with(density) { cellDp.toPx() }
         val cellUs = (cellPx * usPerPx).toLong().coerceAtLeast(1)
         val cells = ((duration + cellUs - 1) / cellUs).toInt().coerceAtLeast(1)
         val listState = rememberLazyListState()
+        LaunchedEffect(jump) {
+            if (jump > 0) listState.animateScrollToItem((cells - 1).coerceAtLeast(0))
+            else if (jump < 0) listState.animateScrollToItem(0)
+        }
         val onLong by rememberUpdatedState(onLongPress)
         Column {
             LazyRow(state = listState, modifier = Modifier.fillMaxWidth().height(78.dp)) {
@@ -590,16 +647,25 @@ private fun MarkerStrip(video: VideoInfo, plans: List<ClipPlan>, controller: Pre
 }
 
 @Composable
-private fun RangeStrip(video: VideoInfo, state: SplitUiState, controller: PreviewController, onRangeChange: (Long, Long) -> Unit) {
+private fun RangeStrip(video: VideoInfo, state: SplitUiState, controller: PreviewController, onRangeChange: (Long, Long) -> Unit, zoom: Float = 1f, jump: Int = 0) {
     val sel = state.selectionFor(video)
     val duration = video.durationUs.coerceAtLeast(1)
     val removing = state.mode == com.videosplitter.app.data.ModeType.CUT_CENTER
     var start by remember(video.uri) { mutableLongStateOf(sel.rangeStartUs) }
     var end by remember(video.uri) { mutableLongStateOf(if (sel.rangeEndUs > 0) sel.rangeEndUs else duration) }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(jump) {
+        if (jump > 0) scrollState.animateScrollTo(scrollState.maxValue)
+        else if (jump < 0) scrollState.animateScrollTo(0)
+    }
     BoxWithConstraints(Modifier.fillMaxWidth().height(78.dp)) {
-        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
+      val effZoom = zoom.coerceAtLeast(1f)
+      val contentWidth = maxWidth * effZoom
+      Box(Modifier.fillMaxSize().horizontalScroll(scrollState)) {
+       Box(Modifier.width(contentWidth).fillMaxHeight()) {
+        val widthPx = with(LocalDensity.current) { contentWidth.toPx() }
         val usPerPx = duration / widthPx
-        val frames = 8
+        val frames = (8 * effZoom).toInt().coerceIn(8, 64)
         Row(Modifier.padding(top = 8.dp).fillMaxWidth().height(46.dp).clip(RoundedCornerShape(8.dp))) {
             repeat(frames) { i ->
                 VideoFrame(video.uri, duration * (2 * i + 1) / (2 * frames), Modifier.weight(1f).fillMaxHeight(), widthPx = 160)
@@ -641,8 +707,10 @@ private fun RangeStrip(video: VideoInfo, state: SplitUiState, controller: Previe
             val p = controller.positionUs / usPerPx
             drawRect(Color.White, topLeft = Offset(p - 1.dp.toPx(), top - 2.dp.toPx()), size = androidx.compose.ui.geometry.Size(2.dp.toPx(), h + 4.dp.toPx()))
         }
-        Text(Formatters.clock(start), color = VsColors.Yellow, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).offset(x = with(LocalDensity.current) { (start / usPerPx).toDp() }.coerceAtMost(maxWidth - 40.dp)))
+        Text(Formatters.clock(start), color = VsColors.Yellow, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).offset(x = with(LocalDensity.current) { (start / usPerPx).toDp() }.coerceAtMost(contentWidth - 40.dp)))
         Text(Formatters.clock(end), color = VsColors.Yellow, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).offset(x = with(LocalDensity.current) { (end / usPerPx).toDp() - 30.dp }.coerceAtLeast(0.dp)))
+       }
+      }
     }
 }
 

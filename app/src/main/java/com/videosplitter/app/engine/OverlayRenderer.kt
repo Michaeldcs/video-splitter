@@ -40,21 +40,31 @@ object OverlayRenderer {
      * [base] is the layer bitmap without the counter. Render it once per job with [renderLayers]
      * and pass it here for each clip, so images are decoded only once.
      */
-    fun render(width: Int, height: Int, spec: OverlaySpec, base: Bitmap? = null): Bitmap {
-        val bmp = base?.copy(Bitmap.Config.ARGB_8888, true) ?: renderLayers(width, height, spec)
+    /** A text/number layer with showSeconds > 0 is visible only at the start of each clip. */
+    fun visibleAt(layer: OverlayLayer, elapsedUs: Long): Boolean {
+        val seconds = when (layer) {
+            is TextLayer -> layer.showSeconds
+            is NumberLayer -> layer.showSeconds
+            else -> 0.0
+        }
+        return seconds <= 0.0 || elapsedUs < (seconds * 1_000_000.0).toLong()
+    }
+
+    fun render(width: Int, height: Int, spec: OverlaySpec, base: Bitmap? = null, elapsedUs: Long = 0L): Bitmap {
+        val bmp = base?.copy(Bitmap.Config.ARGB_8888, true) ?: renderLayers(width, height, spec, elapsedUs)
         val canvas = Canvas(bmp)
         // Number layers change from clip to clip ("parte 2", "parte 3"…), so they are drawn per clip.
         val n = spec.clipNumber ?: 1
-        for (layer in spec.layers) if (layer is NumberLayer) runCatching { drawLayer(canvas, width, height, layer, clipNumber = n) }
+        for (layer in spec.layers) if (layer is NumberLayer && visibleAt(layer, elapsedUs)) runCatching { drawLayer(canvas, width, height, layer, clipNumber = n) }
         if (spec.counterCircle) spec.clipNumber?.let { drawCounter(canvas, width, height, it) }
         return bmp
     }
 
     /** The layers that are the same on every clip, in list order (later layers on top). */
-    fun renderLayers(width: Int, height: Int, spec: OverlaySpec): Bitmap {
+    fun renderLayers(width: Int, height: Int, spec: OverlaySpec, elapsedUs: Long = 0L): Bitmap {
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        for (layer in spec.layers) if (layer !is NumberLayer) runCatching { drawLayer(canvas, width, height, layer) }
+        for (layer in spec.layers) if (layer !is NumberLayer && visibleAt(layer, elapsedUs)) runCatching { drawLayer(canvas, width, height, layer) }
         return bmp
     }
 

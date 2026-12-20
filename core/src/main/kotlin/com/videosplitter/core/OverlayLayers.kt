@@ -131,6 +131,8 @@ data class TextLayer(
     override val opacity: Float = 1f,
     override val rotation: Float = 0f,
     val fx: TextFx = TextFx(),
+    /** Seconds shown at the start of each clip; 0 = always visible. */
+    val showSeconds: Double = 0.0,
 ) : OverlayLayer {
     /** What is actually drawn (capitals when the "ABC" effect is on). */
     val shownText: String get() = if (fx.upper) text.uppercase() else text
@@ -174,6 +176,8 @@ data class NumberLayer(
     override val opacity: Float = 1f,
     override val rotation: Float = 0f,
     val fx: TextFx = TextFx(),
+    /** Seconds shown at the start of each clip; 0 = always visible. */
+    val showSeconds: Double = 0.0,
 ) : OverlayLayer {
     override fun moved(x: Float, y: Float) = copy(x = LayerGeometry.clamp01(x), y = LayerGeometry.clamp01(y))
     override fun scaled(scale: Float) = copy(scale = LayerGeometry.clampScale(scale))
@@ -182,7 +186,7 @@ data class NumberLayer(
     fun withTheme(t: TextTheme) = copy(font = t.font, color = t.color, shape = t.shape, shapeColor = if (t.shape == TextShape.NONE) shapeColor else t.shapeColor, fx = t.fx)
 
     /** The text drawn on clip [clipIndex] (1-based), as an ordinary text layer at the same spot. */
-    fun asTextFor(clipIndex: Int) = TextLayer(id, ClipNumbering.label(template, clipIndex), font, color, shape, shapeColor, x, y, scale, opacity, rotation, fx)
+    fun asTextFor(clipIndex: Int) = TextLayer(id, ClipNumbering.label(template, clipIndex), font, color, shape, shapeColor, x, y, scale, opacity, rotation, fx, showSeconds)
 }
 
 /**
@@ -457,8 +461,8 @@ object LayerCodec {
             is NumberLayer -> listOf("N", enc(l.id), enc(l.template), l.font.name, l.color.toString(), l.shape.name, l.shapeColor.toString(), f(l.x), f(l.y), f(l.scale))
         }.plus(listOf(f(l.opacity), f(l.rotation))).plus(
             when (l) {
-                is TextLayer -> listOf(l.fx.encode())
-                is NumberLayer -> listOf(l.fx.encode())
+                is TextLayer -> listOf(l.fx.encode(), l.showSeconds.toString())
+                is NumberLayer -> listOf(l.fx.encode(), l.showSeconds.toString())
                 is ImageLayer -> listOf(l.crop.encode())
                 else -> emptyList()
             },
@@ -469,10 +473,10 @@ object LayerCodec {
         val p = line.split('|')
         runCatching {
             when (p[0]) {
-                "T" -> TextLayer(dec(p[1]), dec(p[2]), TextFont.valueOf(p[3]), p[4].toInt(), TextShape.valueOf(p[5]), p[6].toInt(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), opt(p, 10, 1f), opt(p, 11, 0f), TextFx.decode(p.getOrNull(12)))
+                "T" -> TextLayer(dec(p[1]), dec(p[2]), TextFont.valueOf(p[3]), p[4].toInt(), TextShape.valueOf(p[5]), p[6].toInt(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), opt(p, 10, 1f), opt(p, 11, 0f), TextFx.decode(p.getOrNull(12)), p.getOrNull(13)?.toDoubleOrNull() ?: 0.0)
                 "E" -> EmojiLayer(dec(p[1]), dec(p[2]), p[3].toFloat(), p[4].toFloat(), p[5].toFloat(), opt(p, 6, 1f), opt(p, 7, 0f))
                 "I" -> ImageLayer(dec(p[1]), dec(p[2]), p[3] == "1", p[4].toFloat(), p[5].toFloat(), p[6].toFloat(), p[7].toFloat(), opt(p, 8, 1f), opt(p, 9, 0f), CropRect.decode(p.getOrNull(10)))
-                "N" -> NumberLayer(dec(p[1]), dec(p[2]), TextFont.valueOf(p[3]), p[4].toInt(), TextShape.valueOf(p[5]), p[6].toInt(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), opt(p, 10, 1f), opt(p, 11, 0f), TextFx.decode(p.getOrNull(12)))
+                "N" -> NumberLayer(dec(p[1]), dec(p[2]), TextFont.valueOf(p[3]), p[4].toInt(), TextShape.valueOf(p[5]), p[6].toInt(), p[7].toFloat(), p[8].toFloat(), p[9].toFloat(), opt(p, 10, 1f), opt(p, 11, 0f), TextFx.decode(p.getOrNull(12)), p.getOrNull(13)?.toDoubleOrNull() ?: 0.0)
                 else -> null
             }
         }.getOrNull()

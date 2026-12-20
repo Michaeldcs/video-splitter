@@ -182,6 +182,12 @@ fun SplitScreen(
                     onRangeChange = vm::setRange,
                 )
                 Text(state.splitInfo, color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassPill("✂️ Aparar", state.mode == ModeType.TRIM, Modifier.weight(1f)) { vm.trimMode() }
+                    GlassPill("🔗 Juntar partes", state.mode == ModeType.CUT_CENTER && !state.twoClips, Modifier.weight(1.2f)) { vm.joinPartsMode() }
+                }
+                if (state.mode == ModeType.TRIM) Text("Arraste as alças amarelas: só esse pedaço é salvo.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
+                if (state.mode == ModeType.CUT_CENTER && !state.twoClips) Text("Arraste as alças no pedaço que quer tirar: o antes e o depois são juntados automaticamente num vídeo só.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
             }
 
             // Legenda / Figurinha-Emoji / Efeitos / Ajustes (labels as in the mockup) + Numerar
@@ -370,6 +376,28 @@ private fun LayerChips(state: SplitUiState, vm: SplitViewModel) {
     }
 }
 
+/** "Aparece por X segundos e some" for the selected text/number (0 = sempre). */
+@Composable
+private fun ShowSecondsControls(seconds: Double, vm: SplitViewModel) {
+    Text(
+        if (seconds <= 0.0) "⏱ Aparece o tempo todo" else "⏱ Aparece por ${seconds.toInt()}s e some",
+        color = VsColors.Yellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 6.dp),
+    )
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        GlassPill("Sempre", seconds <= 0.0) { vm.setShowSeconds(0.0) }
+        listOf(2, 3, 5, 10, 15).forEach { sec ->
+            GlassPill("${sec}s", seconds.toInt() == sec) { vm.setShowSeconds(sec.toDouble()) }
+        }
+        GlassPill("−", false) { vm.setShowSeconds((seconds.toInt() - 1).coerceAtLeast(0).toDouble()) }
+        GlassPill("+", false) { vm.setShowSeconds((seconds.toInt() + 1).coerceAtMost(90).toDouble()) }
+    }
+    Text(
+        "Vale no começo de cada parte: ex. 3s mostra “parte 1”, depois some.",
+        color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+    )
+}
+
 @Composable
 private fun SubtitlePanel(state: SplitUiState, vm: SplitViewModel) {
     val sel = state.selectedText
@@ -397,6 +425,7 @@ private fun SubtitlePanel(state: SplitUiState, vm: SplitViewModel) {
                 },
             )
         }
+        if (sel != null) ShowSecondsControls(sel.showSeconds, vm)
         TextLookControls(style, vm)
     }
 }
@@ -449,6 +478,7 @@ private fun NumberPanel(state: SplitUiState, vm: SplitViewModel) {
             "The number in your text counts up on each clip. Drag it on the video to any corner.",
             color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, top = 2.dp),
         )
+        ShowSecondsControls(n.showSeconds, vm)
         TextLookControls(n.asTextFor(1), vm)
     }
 }
