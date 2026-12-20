@@ -53,12 +53,15 @@ import com.videosplitter.app.ui.components.GlassCard
 import com.videosplitter.app.ui.components.GlassRow
 import com.videosplitter.app.ui.components.ProgressRing
 import com.videosplitter.app.ui.components.TopBar
+import com.videosplitter.app.ui.components.VideoFileTypes
 import com.videosplitter.app.ui.components.VideoFrame
 import com.videosplitter.app.ui.components.VideoOnly
 import com.videosplitter.app.ui.components.YellowChevron
 import com.videosplitter.app.ui.components.glass
 import com.videosplitter.app.ui.components.iosClickable
+import com.videosplitter.app.ui.components.rememberMultiVideoFilePicker
 import com.videosplitter.app.ui.components.rememberMultiVideoPicker
+import com.videosplitter.app.ui.components.rememberSingleVideoFilePicker
 import com.videosplitter.app.ui.components.rememberSingleVideoPicker
 import com.videosplitter.app.ui.theme.VsColors
 import kotlinx.coroutines.delay
@@ -78,6 +81,14 @@ fun HomeScreen(
         onSplit()
     }
     val pickForAudio = rememberSingleVideoPicker { uri ->
+        AppGraph.pendingSelection.value = listOf(uri)
+        onAudio()
+    }
+    val pickFilesForSplit = rememberMultiVideoFilePicker { uris ->
+        AppGraph.pendingSelection.value = uris
+        onSplit()
+    }
+    val pickFileForAudio = rememberSingleVideoFilePicker { uri ->
         AppGraph.pendingSelection.value = listOf(uri)
         onAudio()
     }
@@ -117,6 +128,22 @@ fun HomeScreen(
 
             GlassRow(onClick = { pickForSplit.launch(VideoOnly) }) {
                 Text("Multi-Video Batch Processing", color = VsColors.Text, fontSize = 19.sp, modifier = Modifier.weight(1f))
+                YellowChevron()
+            }
+
+            GlassRow(onClick = { pickFilesForSplit.launch(VideoFileTypes) }) {
+                Column(Modifier.weight(1f)) {
+                    Text("📁 Buscar nos arquivos do telefone", color = VsColors.Text, fontSize = 19.sp)
+                    Text("Downloads e pastas • filmes longos", color = VsColors.TextTertiary, fontSize = 14.sp)
+                }
+                YellowChevron()
+            }
+
+            GlassRow(onClick = { pickFileForAudio.launch(VideoFileTypes) }) {
+                Column(Modifier.weight(1f)) {
+                    Text("📁 Arquivos para extrair áudio", color = VsColors.Text, fontSize = 19.sp)
+                    Text("Escolher direto das pastas do telefone", color = VsColors.TextTertiary, fontSize = 14.sp)
+                }
                 YellowChevron()
             }
 

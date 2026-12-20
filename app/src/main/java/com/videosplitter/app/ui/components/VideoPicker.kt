@@ -19,6 +19,17 @@ fun persistRead(context: Context, uris: List<Uri>) {
 
 val VideoOnly = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
 
+/**
+ * File-manager picker types. The visual-media gallery can miss long movies and files in
+ * Downloads or other folders; ACTION_OPEN_DOCUMENT lets the user search the phone's files.
+ * MKV is included explicitly because some file managers report it outside video/*.
+ */
+val VideoFileTypes = arrayOf(
+    "video/*",
+    "video/x-matroska",
+    "application/x-matroska",
+)
+
 /** System photo picker (no storage permission needed), several videos at once. */
 @Composable
 fun rememberMultiVideoPicker(onPicked: (List<Uri>) -> Unit): ManagedActivityResultLauncher<PickVisualMediaRequest, List<Uri>> {
@@ -35,6 +46,30 @@ fun rememberMultiVideoPicker(onPicked: (List<Uri>) -> Unit): ManagedActivityResu
 fun rememberSingleVideoPicker(onPicked: (Uri) -> Unit): ManagedActivityResultLauncher<PickVisualMediaRequest, Uri?> {
     val context = LocalContext.current
     return rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            persistRead(context, listOf(uri))
+            onPicked(uri)
+        }
+    }
+}
+
+/** Android Files / document picker, several videos at once. */
+@Composable
+fun rememberMultiVideoFilePicker(onPicked: (List<Uri>) -> Unit): ManagedActivityResultLauncher<Array<String>, List<Uri>> {
+    val context = LocalContext.current
+    return rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            persistRead(context, uris)
+            onPicked(uris)
+        }
+    }
+}
+
+/** Android Files / document picker, one video. */
+@Composable
+fun rememberSingleVideoFilePicker(onPicked: (Uri) -> Unit): ManagedActivityResultLauncher<Array<String>, Uri?> {
+    val context = LocalContext.current
+    return rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             persistRead(context, listOf(uri))
             onPicked(uri)

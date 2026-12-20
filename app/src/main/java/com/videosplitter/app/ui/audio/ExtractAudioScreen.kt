@@ -26,7 +26,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,16 +38,19 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.videosplitter.app.ui.components.GlassCard
+import com.videosplitter.app.ui.components.GlassPill
 import com.videosplitter.app.ui.components.GlassSegmented
 import com.videosplitter.app.ui.components.SectionLabel
 import com.videosplitter.app.ui.components.TextAction
 import com.videosplitter.app.ui.components.TopBar
+import com.videosplitter.app.ui.components.VideoFileTypes
 import com.videosplitter.app.ui.components.VideoFrame
 import com.videosplitter.app.ui.components.VideoOnly
 import com.videosplitter.app.ui.components.YellowButton
 import com.videosplitter.app.ui.components.glass
 import com.videosplitter.app.ui.components.iosClickable
 import com.videosplitter.app.ui.components.rememberExportPermissionGate
+import com.videosplitter.app.ui.components.rememberSingleVideoFilePicker
 import com.videosplitter.app.ui.components.rememberSingleVideoPicker
 import com.videosplitter.app.ui.theme.VsColors
 import com.videosplitter.app.util.openExternally
@@ -66,8 +68,8 @@ fun ExtractAudioScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val picker = rememberSingleVideoPicker { vm.setVideo(it) }
+    val filePicker = rememberSingleVideoFilePicker { vm.setVideo(it) }
     val gate = rememberExportPermissionGate()
-    LaunchedEffect(Unit) { if (state.video == null && !state.loading) picker.launch(VideoOnly) }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "Extract Audio", subtitle = "Video to ${state.format.label}", onBack = onBack, onSettings = onSettings)
@@ -76,6 +78,10 @@ fun ExtractAudioScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassPill("🖼 Galeria", false, Modifier.weight(1f)) { picker.launch(VideoOnly) }
+                GlassPill("📁 Arquivos do telefone", true, Modifier.weight(1.35f)) { filePicker.launch(VideoFileTypes) }
+            }
             // Selected video card (tap to choose another)
             GlassCard(onClick = { picker.launch(VideoOnly) }, modifier = Modifier.fillMaxWidth()) {
                 val v = state.video

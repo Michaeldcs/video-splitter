@@ -87,11 +87,13 @@ import com.videosplitter.app.ui.components.GlassSegmented
 import com.videosplitter.app.ui.components.RoundToolButton
 import com.videosplitter.app.ui.components.TextAction
 import com.videosplitter.app.ui.components.TopBar
+import com.videosplitter.app.ui.components.VideoFileTypes
 import com.videosplitter.app.ui.components.VideoOnly
 import com.videosplitter.app.ui.components.YellowButton
 import com.videosplitter.app.ui.components.glass
 import com.videosplitter.app.ui.components.iosClickable
 import com.videosplitter.app.ui.components.rememberExportPermissionGate
+import com.videosplitter.app.ui.components.rememberMultiVideoFilePicker
 import com.videosplitter.app.ui.components.rememberMultiVideoPicker
 import com.videosplitter.app.ui.theme.VsColors
 import com.videosplitter.core.ClipNumbering
@@ -120,13 +122,10 @@ fun SplitScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val controller = remember { PreviewController() }
     val picker = rememberMultiVideoPicker { vm.addVideos(it) }
+    val filePicker = rememberMultiVideoFilePicker { vm.addVideos(it) }
     val gate = rememberExportPermissionGate()
     var showOptions by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        if (state.videos.isEmpty() && !state.loading) picker.launch(VideoOnly)
-    }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(
@@ -156,6 +155,10 @@ fun SplitScreen(
                 enter = fadeIn(tween(200)) + expandVertically(tween(260)),
                 exit = fadeOut(tween(160)) + shrinkVertically(tween(220)),
             ) { LayerEditorCard(state, vm) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassPill("🖼 Galeria", false, Modifier.weight(1f)) { picker.launch(VideoOnly) }
+                GlassPill("📁 Arquivos do telefone", true, Modifier.weight(1.35f)) { filePicker.launch(VideoFileTypes) }
+            }
             VideoStrip(
                 videos = state.videos,
                 selected = state.selected,
