@@ -259,7 +259,7 @@ fun SplitScreen(
                     showTools = !showTools
                     if (!showTools) vm.closeTool()
                 }
-                GlassPill("📁 Arquivos", true, Modifier.weight(1.1f)) { filePicker.launch(VideoFileTypes) }
+                GlassPill("📁 Arquivos", false, Modifier.weight(1f)) { filePicker.launch(VideoFileTypes) }
             }
             VideoStrip(
                 videos = state.videos,
@@ -293,17 +293,12 @@ fun SplitScreen(
                     onDivide = { vm.cutHere(controller.positionUs) },
                     onJoinAt = vm::joinAt,
                 )
-                Text(
-                    if (!state.cutSelected) "Vídeo limpo, sem corte. Toca em 30s, 60s, 90s ou Aparar pra aparecerem as partes."
-                    else state.splitInfo + if (state.deletedFor(v).isNotEmpty()) " • ${state.deletedFor(v).size} parte(s) apagada(s)" else "",
-                    color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp),
-                )
                 // Compact action row, like the reference image.
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    GlassPill("🗑 Excluir Parte", state.selectedPart != null, Modifier.weight(1.25f)) {
+                    GlassPill("Excluir Parte", state.selectedPart != null, Modifier.weight(1.35f)) {
                         if (state.selectedPart != null) vm.toggleDeleteSelectedPart()
                     }
-                    GlassPill("Excluir Laterais", false, Modifier.weight(1.25f)) { vm.keepSelectedOnly() }
+                    GlassPill("Excluir Laterais", false, Modifier.weight(1.45f)) { vm.keepSelectedOnly() }
                     GlassPill("Aparar", state.cutSelected && state.mode == ModeType.TRIM, Modifier.weight(0.85f)) { vm.trimMode() }
                     GlassPill("Efeitos", state.tool == Tool.EFFECTS, Modifier.weight(0.85f)) { showTools = true; vm.setTool(Tool.EFFECTS) }
                     GlassPill("🗑", state.hideAllPlus, Modifier.weight(0.45f)) { vm.toggleHideAllPlus() }
@@ -391,7 +386,6 @@ fun SplitScreen(
             }
             YellowButton(
                 text = when {
-                    !state.cutSelected -> "ESCOLHE 30s / 60s / 90s OU APARAR"
                     state.videos.size > 1 -> "SPLIT & EXPORT ALL"
                     else -> "SPLIT & EXPORT"
                 },
