@@ -621,7 +621,10 @@ private fun SubtitlePanel(state: SplitUiState, vm: SplitViewModel) {
     val style = sel ?: state.textStyle
     Column {
         PanelTitle("Text & Subtitles") {
-            Text("+ Add text", color = VsColors.Yellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.iosClickable { vm.addTextLayer() })
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (sel != null) Text("🗑 Apagar texto", color = Color(0xFFFF453A), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.iosClickable { vm.deleteSelectedLayer() })
+                Text("+ Add text", color = VsColors.Yellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.iosClickable { vm.addTextLayer() })
+            }
         }
         LayerChips(state, vm)
         StyledTextPreview(style, sel?.text?.ifBlank { null } ?: "oi")
@@ -642,6 +645,12 @@ private fun SubtitlePanel(state: SplitUiState, vm: SplitViewModel) {
                     inner()
                 },
             )
+            if (!sel?.text.isNullOrEmpty()) {
+                Text(
+                    "✕", color = VsColors.TextSecondary, fontSize = 18.sp,
+                    modifier = Modifier.iosClickable { vm.setText("") }.padding(start = 8.dp),
+                )
+            }
         }
         if (sel != null) ShowSecondsControls(sel.showSeconds, vm)
         TextLookControls(style, vm)
