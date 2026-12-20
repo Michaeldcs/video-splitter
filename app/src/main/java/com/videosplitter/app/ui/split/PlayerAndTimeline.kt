@@ -875,15 +875,15 @@ private fun MarkerStrip(
                             val xDp = with(density) { ((plan.endUs - startUs) / usPerPx).toDp() }
                             val count = insertions.count { it.afterPart == plan.index }
                             Box(
-                                Modifier.align(Alignment.CenterStart).offset(x = xDp - 11.dp)
-                                    .size(22.dp).clip(CircleShape)
-                                    .background(if (count > 0) VsColors.Yellow else Color.White)
+                                Modifier.align(Alignment.CenterStart).offset(x = xDp - 9.dp)
+                                    .size(18.dp).clip(CircleShape)
+                                    .background(VsColors.Yellow)
                                     .border(1.5.dp, Color.Black.copy(alpha = 0.35f), CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     if (count > 0) "$count" else "+",
-                                    color = Color.Black, fontSize = 14.sp, maxLines = 1,
+                                    color = Color.Black, fontSize = 12.sp, maxLines = 1,
                                 )
                             }
                         }

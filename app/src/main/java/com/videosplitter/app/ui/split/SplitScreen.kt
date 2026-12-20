@@ -402,21 +402,26 @@ fun SplitScreen(
     }
 
     plusAfterPart?.let { after ->
-        ModalBottomSheet(onDismissRequest = { plusAfterPart = null }) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-                Text("Inserir Mídia no Meio", color = VsColors.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(10.dp))
+        Dialog(onDismissRequest = { plusAfterPart = null }) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xE61C1F26))
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            ) {
                 TextButton(onClick = {
                     insertPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }) { Text("🖼  Importar Foto", fontSize = 17.sp) }
+                }) { Text("🖼  Importar Foto", fontSize = 18.sp, color = VsColors.Yellow) }
                 TextButton(onClick = {
                     insertVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                }) { Text("🎬  Importar Vídeo", fontSize = 17.sp) }
+                }) { Text("🎬  Importar Vídeo", fontSize = 18.sp, color = VsColors.Yellow) }
                 TextButton(onClick = { textInsertAfter = after; plusAfterPart = null }) {
-                    Text("✏️  Escrever / Texto", fontSize = 17.sp)
+                    Text("✏️  Escrever / Texto", fontSize = 18.sp, color = VsColors.Yellow)
                 }
                 TextButton(onClick = { vm.dismissPlus(after); plusAfterPart = null }) {
-                    Text("🗑  Remover este +", fontSize = 17.sp, color = Color(0xFFFF453A))
+                    Column {
+                        Text("🗑  Remover este +", fontSize = 18.sp, color = Color(0xFFFF453A))
+                        Text("Agrupa o vídeo novamente", fontSize = 13.sp, color = VsColors.TextSecondary)
+                    }
                 }
             }
         }
