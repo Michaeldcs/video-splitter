@@ -147,6 +147,22 @@ fun SplitScreen(
     var textInsertAfter by remember { mutableStateOf<Int?>(null) }
     var showTools by remember { mutableStateOf(false) }
     var showLeaveDialog by remember { mutableStateOf(false) }
+    val context2 = androidx.compose.ui.platform.LocalContext.current
+    fun persist(uri: android.net.Uri) {
+        runCatching {
+            context2.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+    val insertVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val after = plusAfterPart
+        if (uri != null && after != null) { persist(uri); vm.addInsertion(after, uri, isVideo = true) }
+        plusAfterPart = null
+    }
+    val insertPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val after = plusAfterPart
+        if (uri != null && after != null) { persist(uri); vm.addInsertion(after, uri, isVideo = false) }
+        plusAfterPart = null
+    }
     // Back / sair: pergunta antes, pra não perder a edição sem querer.
     androidx.activity.compose.BackHandler { if (state.videos.isNotEmpty()) showLeaveDialog = true else onBack() }
     // Fechou o app do nada: salva rascunho automaticamente.
