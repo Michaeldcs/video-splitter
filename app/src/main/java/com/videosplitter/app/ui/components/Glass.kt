@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -236,17 +237,38 @@ fun GlassPill(
     subtitle: String? = null,
     onClick: () -> Unit,
 ) {
-    val bg by animateColorAsState(if (selected) VsColors.Yellow else Color.White.copy(alpha = 0.07f), label = "pill")
-    val fg by animateColorAsState(if (selected) VsColors.OnYellow else VsColors.TextSecondary, label = "pillText")
+    val fg by animateColorAsState(if (selected) VsColors.OnYellow else VsColors.Text, label = "pillText")
     val scale by animateFloatAsState(if (selected) 1.04f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "pillScale")
+    // 3D button: raised body, light from above, thick darker bottom edge, soft shadow.
+    val body = if (selected) {
+        Brush.verticalGradient(listOf(Color(0xFFFFE97A), VsColors.Yellow, Color(0xFFE0A800)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFF4A505C), Color(0xFF2E333D), Color(0xFF1B1F27)))
+    }
     Column(
         modifier
             .scale(scale)
+            .shadow(if (selected) 10.dp else 7.dp, RoundedCornerShape(50), clip = false)
             .iosClickable(onClick = onClick)
             .clip(RoundedCornerShape(50))
-            .background(bg)
-            .border(1.dp, if (selected) Color.Transparent else Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .background(body)
+            .border(1.dp, if (selected) Color(0xFFFFF3B0) else Color.White.copy(alpha = 0.28f), RoundedCornerShape(50))
+            .drawBehind {
+                // glossy highlight on the top half + dark bottom edge = depth
+                drawRoundRect(
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.38f), Color.Transparent)),
+                    topLeft = Offset(6f, 3f),
+                    size = androidx.compose.ui.geometry.Size(size.width - 12f, size.height * 0.48f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
+                )
+                drawRoundRect(
+                    Color.Black.copy(alpha = 0.35f),
+                    topLeft = Offset(4f, size.height - 7f),
+                    size = androidx.compose.ui.geometry.Size(size.width - 8f, 5f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
+                )
+            }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -303,9 +325,24 @@ fun RoundToolButton(
             Modifier
                 .springDraggable()
                 .size(size)
+                .shadow(9.dp, CircleShape, clip = false)
                 .iosClickable(pressedScale = 0.9f, onClick = onClick)
-                .glass(CircleShape, strong = selected)
-                .border(1.5.dp, ring, CircleShape),
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        if (selected) listOf(Color(0xFFFFE97A), VsColors.Yellow, Color(0xFFD99E00))
+                        else listOf(Color(0xFF565E6C), Color(0xFF30363F), Color(0xFF171B22)),
+                        center = Offset(0.35f, 0.28f),
+                    ),
+                )
+                .border(1.5.dp, ring, CircleShape)
+                .drawBehind {
+                    drawCircle(
+                        Brush.radialGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent)),
+                        radius = size.minDimension * 0.42f,
+                        center = Offset(size.width * 0.34f, size.height * 0.26f),
+                    )
+                },
             contentAlignment = Alignment.Center,
             content = icon,
         )
