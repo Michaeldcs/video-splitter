@@ -220,7 +220,7 @@ fun SplitScreen(
                 exit = fadeOut(tween(160)) + shrinkVertically(tween(220)),
             ) { LayerEditorCard(state, vm) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassPill("🖼 Galeria", false, Modifier.weight(1f)) { picker.launch(VideoOnly) }
+                GlassPill("✨ Ferramentas de Edição", showTools, Modifier.weight(1f)) { showTools = !showTools }
                 GlassPill("📁 Arquivos", true, Modifier.weight(1.1f)) { filePicker.launch(VideoFileTypes) }
             }
             VideoStrip(
@@ -379,16 +379,13 @@ fun SplitScreen(
                 if (state.cutSelected && state.mode == ModeType.CUT_CENTER && !state.twoClips) Text("Arraste as alças no pedaço que quer tirar: o antes e o depois são juntados automaticamente num vídeo só.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
             }
 
-            GlassPill(
-                if (showTools) "✨ Ferramentas de Edição ▾" else "✨ Ferramentas de Edição ▸",
-                showTools, Modifier.fillMaxWidth(),
-            ) { showTools = !showTools }
             AnimatedVisibility(
                 visible = showTools,
                 enter = fadeIn(tween(200)) + expandVertically(tween(300)),
                 exit = fadeOut(tween(160)) + shrinkVertically(tween(240)),
             ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassPill("🖼 Galeria", false, Modifier.fillMaxWidth()) { picker.launch(VideoOnly) }
             // Legenda / Figurinha-Emoji / Efeitos / Ajustes (labels as in the mockup) + Numerar
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 val b = 56.dp

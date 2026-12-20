@@ -932,10 +932,17 @@ private fun MarkerStrip(
                         }
                         bounds.filter { (zoom >= 0.25f || it == 0L || it == duration) && (it in startUs until endUs || (it == duration && endUs == duration)) }.forEach { b ->
                             val xDp = with(density) { ((b - startUs) / usPerPx).toDp() }
-                            Text(
-                                Formatters.clock(b), color = VsColors.TextSecondary, fontSize = 11.sp, maxLines = 1,
-                                modifier = Modifier.align(Alignment.BottomStart).offset(x = if (b == duration) xDp - 30.dp else xDp - 2.dp),
-                            )
+                            // minute/second number small, centered in its little circle on top
+                            Box(
+                                Modifier.align(Alignment.TopStart)
+                                    .offset(x = xDp - 17.dp, y = (-4).dp)
+                                    .size(34.dp).clip(CircleShape)
+                                    .background(Color(0xFF2E333D))
+                                    .border(1.dp, VsColors.Yellow.copy(alpha = 0.7f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(Formatters.clock(b), color = VsColors.Text, fontSize = 8.sp, maxLines = 1)
+                            }
                         }
                     }
                 }
