@@ -181,7 +181,15 @@ fun VideoPreview(
     LaunchedEffect(Unit) {
         while (true) {
             controller.positionUs = player.currentPosition * 1000
-            delay(200)
+            // Deleted parts never play: jump straight past them.
+            val deleted = state.current?.let { state.deletedFor(it) }.orEmpty()
+            if (player.isPlaying && deleted.isNotEmpty()) {
+                val plan = state.currentPlans.firstOrNull {
+                    it.index in deleted && controller.positionUs in it.startUs until it.endUs
+                }
+                if (plan != null) controller.seekTo(plan.endUs)
+            }
+            delay(150)
         }
     }
 
@@ -678,6 +686,11 @@ fun Filmstrip(
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            GlassPill("⏮ Início", false) {
+                if (zoom < 1f) zoom = 1f
+                controller.seekTo(0L)
+                jump = if (jump < 0) jump - 1 else -1
+            }
             GlassPill("−", false) { zoom = (zoom / 1.6f).coerceAtLeast(0.04f) }
             GlassPill("Tudo", zoom <= 0.05f) { zoom = 0.04f }
             Text(
@@ -773,7 +786,10 @@ private fun MarkerStrip(
                                 )
                             },
                     ) {
-                        VideoFrame(
+                        val inDeleted = plans.any {
+                            it.index in deletedParts && startUs + (endUs - startUs) / 2 in it.startUs until it.endUs
+                        }
+                        if (!inDeleted) VideoFrame(
                             video.uri, startUs + (endUs - startUs) / 2,
                             Modifier.padding(top = 8.dp).fillMaxWidth().height(46.dp),
                             widthPx = 160,
@@ -803,9 +819,8 @@ private fun MarkerStrip(
                                 val x1 = ((plan.startUs - startUs) / usPerPx).coerceIn(0f, size.width)
                                 val x2 = ((plan.endUs - startUs) / usPerPx).coerceIn(0f, size.width)
                                 if (plan.index in deletedParts) {
-                                    drawRect(Color.Black.copy(alpha = 0.72f), topLeft = Offset(x1, stripTop), size = androidx.compose.ui.geometry.Size(x2 - x1, 46.dp.toPx()))
-                                    drawLine(Color(0xFFFF453A), Offset(x1, stripTop), Offset(x2, stripBottom), strokeWidth = 3.dp.toPx())
-                                    drawLine(Color(0xFFFF453A), Offset(x1, stripBottom), Offset(x2, stripTop), strokeWidth = 3.dp.toPx())
+                                    // Deleted = gone: empty dark space, no X.
+                                    drawRect(Color(0xFF0B0D10), topLeft = Offset(x1, stripTop), size = androidx.compose.ui.geometry.Size(x2 - x1, 46.dp.toPx()))
                                 }
                                 if (plan.index == selectedPart) {
                                     drawRect(VsColors.Yellow, topLeft = Offset(x1, stripTop - 2.dp.toPx()), size = androidx.compose.ui.geometry.Size(x2 - x1, 3.dp.toPx()))
@@ -835,7 +850,7 @@ private fun MarkerStrip(
                         }
                         // time labels under markers in this cell
                         // part number at the start of each cut part
-                        plans.filter { it.startUs in startUs until endUs }.forEach { plan ->
+                        plans.filter { it.index !in deletedParts && it.startUs in startUs until endUs }.forEach { plan ->
                             val xDp = with(density) { ((plan.startUs - startUs) / usPerPx).toDp() }
                             Text(
                                 "${plan.index}", color = if (plan.index in deletedParts) Color(0xFFFF453A) else VsColors.Yellow,

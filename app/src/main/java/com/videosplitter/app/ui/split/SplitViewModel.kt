@@ -212,14 +212,19 @@ class SplitViewModel : ViewModel() {
     /** Tap a cut part on the timeline to select it (then delete or restore it). */
     fun selectPart(index: Int?) = _state.update { it.copy(selectedPart = index) }
 
-    /** Delete / restore the selected part. Deleted parts are not exported/posted. */
-    fun toggleDeleteSelectedPart() = _state.update { s ->
-        val v = s.current ?: return@update s
-        val part = s.selectedPart ?: return@update s
+    private val editUndo = ArrayDeque<Map<String, Set<Int>>>()
+    private val editRedo = ArrayDeque<Map<String, Set<Int>>>()
+
+    /** Delete the selected part: it disappears; top ↩ brings it back, ↪ deletes again. */
+    fun toggleDeleteSelectedPart() {
+        val s = _state.value
+        val v = s.current ?: return
+        val part = s.selectedPart ?: return
+        editUndo.addLast(s.deletedParts); editRedo.clear()
         val key = v.uri.toString()
         val current = s.deletedParts[key].orEmpty()
         val next = if (part in current) current - part else current + part
-        s.copy(deletedParts = s.deletedParts + (key to next))
+        _state.value = s.copy(deletedParts = s.deletedParts + (key to next), selectedPart = null)
     }
     fun setQuantity(n: Int) = _state.update { it.copy(quantity = n.coerceIn(1, 999)) }
     fun setFileSize(mb: Int) = _state.update { it.copy(fileSizeMb = mb.coerceIn(1, 4000)) }
@@ -266,10 +271,20 @@ class SplitViewModel : ViewModel() {
         _state.update { it.copy(selectedLayerId = id) }
     }
 
-    /** Undo button tap: steps back one overlay action. */
-    fun undo() = restore(history.undo(_state.value.layers))
+    /** Undo: first deleted parts (bring back), then overlay actions. */
+    fun undo() {
+        if (editUndo.isNotEmpty()) {
+            editRedo.addLast(_state.value.deletedParts)
+            _state.update { it.copy(deletedParts = editUndo.removeLast(), selectedPart = null) }
+        } else restore(history.undo(_state.value.layers))
+    }
 
-    fun redo() = restore(history.redo(_state.value.layers))
+    fun redo() {
+        if (editRedo.isNotEmpty()) {
+            editUndo.addLast(_state.value.deletedParts)
+            _state.update { it.copy(deletedParts = editRedo.removeLast(), selectedPart = null) }
+        } else restore(history.redo(_state.value.layers))
+    }
 
     /** Undo button long-press / "Undo all": back to the layers before the first change. */
     fun undoAll() = restore(history.undoAll())
