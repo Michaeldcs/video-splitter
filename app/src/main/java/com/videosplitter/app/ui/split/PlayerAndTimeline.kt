@@ -17,8 +17,6 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
@@ -65,6 +63,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -517,6 +517,27 @@ fun VideoStrip(
 }
 
 /**
+ * Two-finger pinch on the timeline, intercepted in the Initial pass so the strip's own
+ * one-finger scrolling cannot steal it (that was why pinch did nothing). One finger is
+ * left untouched: it still scrolls and taps to seek.
+ */
+private fun Modifier.pinchZoom(onZoom: (Float) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(pass = PointerEventPass.Initial)
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val pressed = event.changes.filter { it.pressed }
+            if (pressed.size >= 2) {
+                val zoomChange = event.calculateZoom()
+                if (zoomChange != 1f && zoomChange > 0f) onZoom(zoomChange)
+                event.changes.forEach { it.consume() }
+            }
+            if (pressed.isEmpty()) break
+        }
+    }
+}
+
+/**
  * Filmstrip timeline with split markers.
  * Split modes: a scrollable strip where one clip fills about a third of the width; yellow
  * markers show every cut, with times underneath. Long-press adds / removes a Custom Split point.
@@ -533,9 +554,6 @@ fun Filmstrip(
 ) {
     var zoom by remember(video.uri) { mutableFloatStateOf(1f) }
     var jump by remember(video.uri) { mutableStateOf(0) } // +n = go to end, -n = go to start
-    val transformState = rememberTransformableState { zoomChange, _, _ ->
-        zoom = (zoom * zoomChange).coerceIn(0.04f, 16f)
-    }
     Column {
         Row(
             Modifier.fillMaxWidth().padding(bottom = 4.dp),
@@ -555,7 +573,7 @@ fun Filmstrip(
                 jump = if (jump > 0) jump + 1 else 1
             }
         }
-        Box(Modifier.transformable(transformState, lockRotationOnZoomPan = true)) {
+        Box(Modifier.pinchZoom { zoomChange -> zoom = (zoom * zoomChange).coerceIn(0.04f, 16f) }) {
             if (state.usesRangeHandles) RangeStrip(video, state, controller, onRangeChange, zoom, jump)
             else MarkerStrip(video, plans, controller, onLongPress, zoom, jump)
         }
@@ -572,10 +590,12 @@ private fun MarkerStrip(video: VideoInfo, plans: List<ClipPlan>, controller: Pre
         val viewportPx = with(density) { maxWidth.toPx() }
         // one clip ≈ a third of the screen, but never narrower than the screen in total
         val baseUsPerPx = maxOf(typicalClip / (viewportPx / 3f), 1f).let { minOf(it, duration / viewportPx) }
-        val usPerPx = (baseUsPerPx / zoom.coerceAtLeast(0.04f)).coerceAtLeast(1f)
-        val cellDp = 56.dp
-        val cellPx = with(density) { cellDp.toPx() }
-        val cellUs = (cellPx * usPerPx).toLong().coerceAtLeast(1)
+        // Pinch stretches the strip itself (like CapCut): each cell keeps the same slice
+        // of time and gets wider/narrower, so markers and minutes spread apart smoothly.
+        val baseCellPx = with(density) { 56.dp.toPx() }
+        val cellPx = baseCellPx * zoom.coerceIn(0.04f, 16f)
+        val cellUs = (baseCellPx * baseUsPerPx).toLong().coerceAtLeast(1)
+        val usPerPx = (cellUs / cellPx).coerceAtLeast(1f)
         val cells = ((duration + cellUs - 1) / cellUs).toInt().coerceAtLeast(1)
         val listState = rememberLazyListState()
         LaunchedEffect(jump) {
@@ -632,7 +652,7 @@ private fun MarkerStrip(video: VideoInfo, plans: List<ClipPlan>, controller: Pre
                             }
                         }
                         // time labels under markers in this cell
-                        bounds.filter { it in startUs until endUs || (it == duration && endUs == duration) }.forEach { b ->
+                        bounds.filter { (zoom >= 0.25f || it == 0L || it == duration) && (it in startUs until endUs || (it == duration && endUs == duration)) }.forEach { b ->
                             val xDp = with(density) { ((b - startUs) / usPerPx).toDp() }
                             Text(
                                 Formatters.clock(b), color = VsColors.TextSecondary, fontSize = 11.sp, maxLines = 1,
