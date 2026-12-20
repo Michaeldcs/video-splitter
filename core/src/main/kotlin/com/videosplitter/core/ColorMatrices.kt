@@ -36,6 +36,41 @@ enum class VideoEffect(val label: String) {
     CHERRY("Cereja");
 }
 
+/** CapCut-style video animations (In), grouped by category like the reference. */
+enum class VideoAnim(val label: String, val category: String) {
+    NONE("None", "Trending"),
+    INK_DROP("Ink Drop-In", "Trending"),
+    FROSTY_FOCUS("Frosty Focus-In", "Trending"),
+    MONO_FADE("Mono Fade", "Trending"),
+    BOKEH("Bokeh", "Light"),
+    FOG_BOKEH("Fog Bokeh", "Light"),
+    SOFT_AWAKENING("Soft Awakening", "Basic"),
+    EDGE_FADE("Edge Fade-In", "Basic"),
+    ZOOM_IN("Zoom 1", "Basic"),
+    PULSE("Pulse", "Basic"),
+    FADE_IN("Fade-In", "Basic"),
+    SLIDE_UP("Slide Up", "Basic"),
+    SLIDE_LEFT("Slide Left", "Basic"),
+    POP_IN("Pop-In", "Basic"),
+    SPIN_IN("Spin-In", "3D"),
+    FLIP_IN("Flip-In", "3D"),
+    TILT_IN("Tilt-In", "3D"),
+    GLITCH_IN("Glitch-In", "Glitch"),
+    RGB_SPLIT("RGB Split", "Glitch"),
+    SHAKE_IN("Shake-In", "Vibration"),
+    ROCK_VERTICALLY("Rock Vertically", "Vibration"),
+    FLASHY_LIFT("Flashy Lift-In", "Vibration"),
+    FOCUS_SNAP("Focus Snap", "Vibration"),
+    STORM_FLASH("Storm Flash", "Vibration"),
+    LEFT_CRASH("Leftward Crash-In", "Vibration"),
+    RIGHT_CRASH("Rightward Crash-In", "Vibration"),
+    STRIP_WIPE("Strip Wipe In", "Mask"),
+    CIRCLE_OPEN("Circle Open", "Mask"),
+    INK_MASK("Ink Mask", "Mask"),
+    LIGHT_LEAK("Light Leak", "Light"),
+    GOLDEN_FLASH("Golden Flash", "Light"),
+}
+
 object ColorMatrices {
 
     /** Row-major 3x3 colour transform plus nothing else; converted to column-major 4x4. */

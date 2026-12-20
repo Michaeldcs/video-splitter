@@ -125,6 +125,7 @@ import com.videosplitter.core.TextShape
 import com.videosplitter.core.VideoEffect
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SplitScreen(
     onBack: () -> Unit,
@@ -1002,6 +1003,16 @@ private fun EmojiPanel(state: SplitUiState, vm: SplitViewModel) {
 @Composable
 private fun EffectsPanel(state: SplitUiState, vm: SplitViewModel) {
     val v = state.current
+    var tab by remember { mutableStateOf(0) } // 0 filtros, 1 animações
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlassPill("Filtros", tab == 0, Modifier.weight(1f)) { tab = 0 }
+        GlassPill("Animações", tab == 1, Modifier.weight(1f)) { tab = 1 }
+    }
+    if (tab == 1) {
+        VideoAnimPanel(state, vm)
+        return
+    }
+    Spacer(Modifier.height(10.dp))
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         VideoEffect.entries.forEach { e ->
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.iosClickable { vm.setEffect(e) }) {
@@ -1366,4 +1377,83 @@ private fun CollageScreen(onCancel: () -> Unit, onInsert: (String, android.net.U
             )
         }
     }
+}
+
+
+@Composable
+private fun VideoAnimPanel(state: SplitUiState, vm: SplitViewModel) {
+    val v = state.current
+    val categories = listOf("Trending", "Basic", "Light", "Glitch", "Mask", "3D", "Vibration")
+    var category by remember { mutableStateOf("Trending") }
+    Spacer(Modifier.height(10.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("In", color = VsColors.Yellow, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("Out", color = VsColors.TextSecondary, fontSize = 16.sp)
+        Text("Combo", color = VsColors.TextSecondary, fontSize = 16.sp)
+        Spacer(Modifier.weight(1f))
+        Text("✓", color = VsColors.Text, fontSize = 20.sp)
+    }
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        categories.forEach { c ->
+            Text(
+                c,
+                color = if (category == c) VsColors.Text else VsColors.TextSecondary,
+                fontSize = 15.sp,
+                fontWeight = if (category == c) FontWeight.Bold else FontWeight.Normal,
+                modifier = Modifier.iosClickable { category = c },
+            )
+        }
+    }
+    val anims = com.videosplitter.core.VideoAnim.entries.filter { it.category == category }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        anims.chunked(4).forEach { rowAnims ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                rowAnims.forEach { a ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.weight(1f).iosClickable { vm.setVideoAnim(a) },
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(10.dp))
+                                .border(
+                                    if (state.videoAnim == a) 2.5.dp else 1.dp,
+                                    if (state.videoAnim == a) VsColors.Yellow else Color.White.copy(alpha = 0.15f),
+                                    RoundedCornerShape(10.dp),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (a == com.videosplitter.core.VideoAnim.NONE) {
+                                Text("⊘", color = VsColors.TextSecondary, fontSize = 24.sp)
+                            } else {
+                                VideoFrame(v?.uri, (v?.durationUs ?: 0L) / 3, Modifier.fillMaxSize(), widthPx = 200)
+                            }
+                        }
+                        Text(
+                            a.label,
+                            color = if (state.videoAnim == a) VsColors.Yellow else VsColors.TextSecondary,
+                            fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+                repeat(4 - rowAnims.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+        Text("${"%.1f".format(state.videoAnimSeconds)}s", color = VsColors.Text, fontSize = 14.sp, modifier = Modifier.width(44.dp))
+        Slider(
+            value = state.videoAnimSeconds,
+            onValueChange = vm::setVideoAnimSeconds,
+            valueRange = 0.3f..3f,
+            colors = SliderDefaults.colors(thumbColor = VsColors.Yellow, activeTrackColor = VsColors.Yellow),
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Text(
+        "Toca numa animação e dá play: ela roda no começo do vídeo lá em cima.",
+        color = VsColors.TextTertiary, fontSize = 12.sp,
+    )
 }

@@ -195,6 +195,50 @@ fun VideoPreview(
         if (video == null) {
             Text("Add a video to start", color = VsColors.TextSecondary, modifier = Modifier.align(Alignment.Center))
         } else {
+            // CapCut-style In animation on the preview, driven by the playhead.
+            val animDurUs = (state.videoAnimSeconds * 1_000_000).toLong().coerceAtLeast(1)
+            val animP = (controller.positionUs.toFloat() / animDurUs).coerceIn(0f, 1f)
+            val anim = state.videoAnim
+            val ease = 1f - (1f - animP) * (1f - animP)
+            var aScale = 1f; var aAlpha = 1f; var aTx = 0f; var aTy = 0f; var aRot = 0f
+            if (anim != com.videosplitter.core.VideoAnim.NONE && animP < 1f) {
+                when (anim) {
+                    com.videosplitter.core.VideoAnim.FADE_IN,
+                    com.videosplitter.core.VideoAnim.MONO_FADE,
+                    com.videosplitter.core.VideoAnim.SOFT_AWAKENING,
+                    com.videosplitter.core.VideoAnim.EDGE_FADE -> aAlpha = ease
+                    com.videosplitter.core.VideoAnim.ZOOM_IN,
+                    com.videosplitter.core.VideoAnim.FOCUS_SNAP -> { aScale = 1.6f - 0.6f * ease; aAlpha = ease }
+                    com.videosplitter.core.VideoAnim.POP_IN -> aScale = 0.4f + 0.6f * ease
+                    com.videosplitter.core.VideoAnim.PULSE -> aScale = 1f + kotlin.math.sin(animP * Math.PI * 4).toFloat() * 0.08f * (1f - animP)
+                    com.videosplitter.core.VideoAnim.SLIDE_UP,
+                    com.videosplitter.core.VideoAnim.FLASHY_LIFT -> { aTy = (1f - ease) * 220f; aAlpha = ease }
+                    com.videosplitter.core.VideoAnim.SLIDE_LEFT,
+                    com.videosplitter.core.VideoAnim.LEFT_CRASH -> { aTx = -(1f - ease) * 320f; aAlpha = ease }
+                    com.videosplitter.core.VideoAnim.RIGHT_CRASH -> { aTx = (1f - ease) * 320f; aAlpha = ease }
+                    com.videosplitter.core.VideoAnim.SPIN_IN -> { aRot = (1f - ease) * 360f; aScale = 0.5f + 0.5f * ease; aAlpha = ease }
+                    com.videosplitter.core.VideoAnim.FLIP_IN,
+                    com.videosplitter.core.VideoAnim.TILT_IN -> { aRot = (1f - ease) * 24f; aScale = 0.8f + 0.2f * ease }
+                    com.videosplitter.core.VideoAnim.SHAKE_IN,
+                    com.videosplitter.core.VideoAnim.ROCK_VERTICALLY,
+                    com.videosplitter.core.VideoAnim.GLITCH_IN,
+                    com.videosplitter.core.VideoAnim.RGB_SPLIT -> {
+                        aTx = kotlin.math.sin(animP * Math.PI * 18).toFloat() * 22f * (1f - animP)
+                        aTy = kotlin.math.cos(animP * Math.PI * 14).toFloat() * 14f * (1f - animP)
+                    }
+                    com.videosplitter.core.VideoAnim.STORM_FLASH,
+                    com.videosplitter.core.VideoAnim.GOLDEN_FLASH,
+                    com.videosplitter.core.VideoAnim.LIGHT_LEAK -> aAlpha = if ((animP * 6).toInt() % 2 == 0) 1f else 0.35f
+                    com.videosplitter.core.VideoAnim.INK_DROP,
+                    com.videosplitter.core.VideoAnim.INK_MASK,
+                    com.videosplitter.core.VideoAnim.CIRCLE_OPEN -> { aScale = 0.25f + 0.75f * ease; aAlpha = ease }
+                    com.videosplitter.core.VideoAnim.FROSTY_FOCUS,
+                    com.videosplitter.core.VideoAnim.BOKEH,
+                    com.videosplitter.core.VideoAnim.FOG_BOKEH -> { aScale = 1.25f - 0.25f * ease; aAlpha = 0.45f + 0.55f * ease }
+                    com.videosplitter.core.VideoAnim.STRIP_WIPE -> { aTx = -(1f - ease) * 420f }
+                    else -> Unit
+                }
+            }
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
@@ -204,7 +248,10 @@ fun VideoPreview(
                         this.player = player
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().graphicsLayer(
+                    scaleX = aScale, scaleY = aScale, alpha = aAlpha,
+                    translationX = aTx, translationY = aTy, rotationZ = aRot,
+                ),
             )
             LayerOverlay(state, controller, onSelectLayer, onTransformLayer, onHandleLayer, onBeginGesture)
             // Inserted photo/video/text shows in the preview when playback reaches its point.

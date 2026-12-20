@@ -90,6 +90,8 @@ data class SplitUiState(
     /** Photo/logo layer whose crop screen is open. */
     val cropLayerId: String? = null,
     val effect: VideoEffect = VideoEffect.NONE,
+    val videoAnim: com.videosplitter.core.VideoAnim = com.videosplitter.core.VideoAnim.NONE,
+    val videoAnimSeconds: Float = 1.2f,
     val brightness: Float = 0f,
     val contrast: Float = 0f,
     val saturation: Float = 0f,
@@ -436,6 +438,9 @@ class SplitViewModel : ViewModel() {
         val l = s.selectedLayer ?: return@mutate s
         s.copy(layers = s.layers.filterNot { it.id == l.id } + l)
     }
+
+    fun setVideoAnim(a: com.videosplitter.core.VideoAnim) = _state.update { it.copy(videoAnim = a) }
+    fun setVideoAnimSeconds(s: Float) = _state.update { it.copy(videoAnimSeconds = s.coerceIn(0.3f, 3f)) }
 
     fun setEffect(e: VideoEffect) = _state.update { it.copy(effect = e) }
     fun setAdjustments(b: Float? = null, c: Float? = null, s: Float? = null) = _state.update {
