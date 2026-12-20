@@ -396,9 +396,15 @@ fun SplitScreen(
     }
 
     plusAfterPart?.let { after ->
-        Dialog(onDismissRequest = { plusAfterPart = null }) {
+        // Pop-up sobreposto e transparente, igual à referência (não é tela nova).
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f))
+                .iosClickable(haptic = false) { plusAfterPart = null }
+                .padding(horizontal = 36.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xE61C1F26))
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xCC232833))
                     .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
                     .padding(horizontal = 20.dp, vertical = 10.dp),
             ) {
