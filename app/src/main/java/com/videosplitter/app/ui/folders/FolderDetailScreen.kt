@@ -448,7 +448,7 @@ private fun StatusItemRow(
             Icon(Icons.Filled.DragHandle, "Arrastar pra reordenar", tint = VsColors.TextSecondary, modifier = Modifier.size(22.dp))
         }
         Text(Formatters.clipNumber(position, total), color = VsColors.Text, fontSize = 18.sp, modifier = Modifier.width(36.dp))
-        Box(Modifier.width(104.dp).height(62.dp).clip(RoundedCornerShape(10.dp))) {
+        Box(Modifier.width(72.dp).height(48.dp).clip(RoundedCornerShape(10.dp))) {
             when (item.kind) {
                 StatusItemKind.CLIP -> VideoFrame(clip?.uri?.let(Uri::parse), -1L, Modifier.fillMaxSize())
                 StatusItemKind.VIDEO -> VideoFrame(item.uri?.let(Uri::parse), -1L, Modifier.fillMaxSize())
@@ -469,10 +469,7 @@ private fun StatusItemRow(
             when (item.kind) {
                 StatusItemKind.CLIP -> {
                     Text(Formatters.clipLength(clip?.durationUs ?: 0), color = VsColors.Text, fontSize = 17.sp)
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(item.title.ifBlank { "Clip" }, color = VsColors.Text, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                        if (done) Text(Formatters.size(clip?.sizeBytes ?: 0), color = VsColors.TextSecondary, fontSize = 13.sp)
-                    }
+                    if (done) Text(Formatters.size(clip?.sizeBytes ?: 0), color = VsColors.TextSecondary, fontSize = 13.sp, maxLines = 1)
                 }
                 StatusItemKind.VIDEO -> {
                     Text(if (item.durationUs > 0) Formatters.clipLength(item.durationUs) else "Vídeo", color = VsColors.Text, fontSize = 17.sp)
@@ -622,7 +619,7 @@ private fun ClipRow(clip: ClipEntity, total: Int, isAudio: Boolean, running: Boo
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(Formatters.clipNumber(clip.clipIndex, total), color = VsColors.Text, fontSize = 20.sp, modifier = Modifier.width(40.dp).padding(start = 4.dp))
-        Box(Modifier.width(104.dp).height(62.dp).clip(RoundedCornerShape(10.dp))) {
+        Box(Modifier.width(72.dp).height(48.dp).clip(RoundedCornerShape(10.dp))) {
             if (isAudio) {
                 Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.GraphicEq, null, tint = VsColors.Yellow, modifier = Modifier.size(34.dp))
