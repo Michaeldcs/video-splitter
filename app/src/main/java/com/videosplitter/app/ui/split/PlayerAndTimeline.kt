@@ -555,7 +555,7 @@ fun Filmstrip(
                 jump = if (jump > 0) jump + 1 else 1
             }
         }
-        Box(Modifier.transformable(transformState, lockRotation = true)) {
+        Box(Modifier.transformable(transformState, lockRotationOnZoomPan = true)) {
             if (state.usesRangeHandles) RangeStrip(video, state, controller, onRangeChange, zoom, jump)
             else MarkerStrip(video, plans, controller, onLongPress, zoom, jump)
         }

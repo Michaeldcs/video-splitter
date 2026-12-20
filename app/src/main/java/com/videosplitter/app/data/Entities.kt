@@ -10,6 +10,8 @@ import com.videosplitter.core.TimeRange
 
 enum class JobKind { SPLIT, AUDIO }
 
+enum class StatusItemKind { CLIP, IMAGE, VIDEO, TEXT }
+
 /** Split mode stored with a job (see [com.videosplitter.core.SplitMode]). */
 enum class ModeType { DURATION, WHATSAPP, QUANTITY, FILE_SIZE, CUSTOM_POINTS, TRIM, CUT_CENTER }
 
@@ -70,6 +72,14 @@ data class ExportJobEntity(
     val audioKbps: Int = 256,
     /** 0 = whole audio, otherwise segment length in seconds. */
     val audioIntervalS: Int = 0,
+
+    // --- status sequence ---
+    /** WHATSAPP, WHATSAPP_BUSINESS or OTHER. */
+    val statusType: String = "WHATSAPP",
+    /** When the status sequence should be posted (alarm/reminder), epoch millis. */
+    val scheduledAt: Long? = null,
+    /** Clip ids removed from the status sequence, comma-separated. */
+    val hiddenClipIds: String = "",
 ) {
     fun toProgress() = JobProgress(label, status, totalClips, doneClips, currentFraction)
     val hasOverlay: Boolean get() = layers.isNotBlank() || clipSequence
@@ -103,3 +113,31 @@ data class ClipEntity(
         }
     }
 }
+
+
+/**
+ * One item in a folder's status sequence. Clips reference their [ClipEntity] so the row
+ * always shows the finished file; imported photos/videos and written text cards are
+ * stored directly. [sortOrder] is the posting order the user arranged by dragging.
+ */
+@Entity(
+    tableName = "status_items",
+    foreignKeys = [ForeignKey(entity = ExportJobEntity::class, parentColumns = ["id"], childColumns = ["jobId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("jobId")],
+)
+data class StatusItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val jobId: Long,
+    val sortOrder: Int,
+    val kind: StatusItemKind,
+    /** Set for CLIP items. */
+    val clipId: Long? = null,
+    /** Imported photo/video Uri (persisted read permission). */
+    val uri: String? = null,
+    /** Written status text for TEXT items. */
+    val text: String = "",
+    val title: String = "",
+    val durationUs: Long = 0,
+    val sizeBytes: Long = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+)

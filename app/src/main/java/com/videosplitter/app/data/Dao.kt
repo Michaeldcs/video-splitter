@@ -74,6 +74,30 @@ abstract class ExportDao {
     @Query("DELETE FROM clips WHERE jobId = :jobId")
     abstract suspend fun deleteClips(jobId: Long)
 
+    // --- status sequence ---
+    @Insert abstract suspend fun insertStatusItem(item: StatusItemEntity): Long
+    @Insert abstract suspend fun insertStatusItems(items: List<StatusItemEntity>)
+    @Update abstract suspend fun updateStatusItem(item: StatusItemEntity)
+    @Update abstract suspend fun updateStatusItems(items: List<StatusItemEntity>)
+
+    @Query("SELECT * FROM status_items WHERE jobId = :jobId ORDER BY sortOrder ASC, id ASC")
+    abstract fun observeStatusItems(jobId: Long): Flow<List<StatusItemEntity>>
+
+    @Query("SELECT * FROM status_items WHERE jobId = :jobId ORDER BY sortOrder ASC, id ASC")
+    abstract suspend fun statusItems(jobId: Long): List<StatusItemEntity>
+
+    @Query("DELETE FROM status_items WHERE id = :id")
+    abstract suspend fun deleteStatusItem(id: Long)
+
+    @Query("UPDATE jobs SET statusType = :type WHERE id = :id")
+    abstract suspend fun setStatusType(id: Long, type: String)
+
+    @Query("UPDATE jobs SET scheduledAt = :at WHERE id = :id")
+    abstract suspend fun setScheduledAt(id: Long, at: Long?)
+
+    @Query("SELECT * FROM jobs WHERE scheduledAt IS NOT NULL AND scheduledAt > :now")
+    abstract suspend fun futureScheduledJobs(now: Long): List<ExportJobEntity>
+
     @Transaction
     open suspend fun replaceClips(jobId: Long, clips: List<ClipEntity>) {
         deleteClips(jobId)
