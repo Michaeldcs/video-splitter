@@ -150,43 +150,53 @@ fun SplitScreen(
     // Back / sair: pergunta antes, pra não perder a edição sem querer.
     androidx.activity.compose.BackHandler { if (state.videos.isNotEmpty()) showLeaveDialog = true else onBack() }
     if (showLeaveDialog) {
-        AlertDialog(
-            onDismissRequest = { showLeaveDialog = false },
-            title = { Text("Sair da edição?") },
-            text = { Text("Salvar como rascunho guarda os cortes pra continuar depois, em Rascunhos na tela inicial.") },
-            confirmButton = {
-                TextButton(onClick = { vm.saveDraft(); showLeaveDialog = false; onBack() }) {
-                    Text("💾 Salvar como rascunho")
+        Dialog(onDismissRequest = { showLeaveDialog = false }) {
+            var shown by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { shown = true }
+            val scale by androidx.compose.animation.core.animateFloatAsState(
+                if (shown) 1f else 0.85f,
+                androidx.compose.animation.core.spring(dampingRatio = 0.65f, stiffness = 400f),
+                label = "leavePop",
+            )
+            val alpha by androidx.compose.animation.core.animateFloatAsState(
+                if (shown) 1f else 0f, androidx.compose.animation.core.tween(200), label = "leaveFade",
+            )
+            Column(
+                Modifier.fillMaxWidth().graphicsLayer(scaleX = scale, scaleY = scale, alpha = alpha)
+                    .clip(RoundedCornerShape(26.dp)).background(Color(0xFF1C1F26))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
+                    .padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier.size(64.dp).clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .border(1.dp, VsColors.Yellow.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center,
+                ) { Text("📥", fontSize = 30.sp) }
+                Text("Sair da edição?", color = VsColors.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Suas alterações serão salvas como rascunho ou descartadas se você sair.",
+                    color = VsColors.TextSecondary, fontSize = 15.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                GlassPill("💾 Salvar como rascunho", true, Modifier.fillMaxWidth()) {
+                    vm.saveDraft(); showLeaveDialog = false; onBack()
                 }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { showLeaveDialog = false }) { Text("Continuar editando") }
-                    TextButton(onClick = { showLeaveDialog = false; onBack() }) { Text("Voltar sem salvar") }
+                GlassPill("↪ Sair", false, Modifier.fillMaxWidth()) {
+                    showLeaveDialog = false; onBack()
                 }
-            },
-        )
-    }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    fun persist(uri: android.net.Uri) {
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                GlassPill("✏️ Continuar editando", false, Modifier.fillMaxWidth()) {
+                    showLeaveDialog = false
+                }
+            }
         }
     }
-    val insertVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        val after = plusAfterPart
-        if (uri != null && after != null) { persist(uri); vm.addInsertion(after, uri, isVideo = true) }
-        plusAfterPart = null
-    }
-    val insertPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        val after = plusAfterPart
-        if (uri != null && after != null) { persist(uri); vm.addInsertion(after, uri, isVideo = false) }
-        plusAfterPart = null
-    }
-
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(
             title = "Video Splitter",
+            onBack = { if (state.videos.isNotEmpty()) showLeaveDialog = true else onBack() },
             onSettings = onSettings,
             trailing = {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
