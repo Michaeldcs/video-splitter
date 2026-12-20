@@ -696,8 +696,9 @@ fun Filmstrip(
             GlassPill("−", false) { zoom = (zoom / 1.6f).coerceAtLeast(0.04f) }
             GlassPill("✂ Dividir", true) { onDivide() }
             Text(
-                "🔍 ${String.format("%.1f", zoom)}x  •  pinça pra aumentar/diminuir",
-                color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.weight(1f),
+                "🔍 ${String.format("%.1f", zoom)}x",
+                color = VsColors.TextTertiary, fontSize = 12.sp, maxLines = 1,
+                modifier = Modifier.weight(1f),
             )
             GlassPill("+", false) { zoom = (zoom * 1.6f).coerceAtMost(16f) }
             GlassPill("Fim ⏭", false) {
