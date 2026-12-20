@@ -265,7 +265,9 @@ class SplitViewModel : ViewModel() {
     }
 
     /** Undo button tap: steps back one overlay action. */
-    fun undo() = restore(history.undo())
+    fun undo() = restore(history.undo(_state.value.layers))
+
+    fun redo() = restore(history.redo(_state.value.layers))
 
     /** Undo button long-press / "Undo all": back to the layers before the first change. */
     fun undoAll() = restore(history.undoAll())
@@ -525,6 +527,26 @@ class SplitViewModel : ViewModel() {
         val v = s.current ?: return@update s
         val key = v.uri.toString()
         s.copy(insertions = s.insertions + (key to s.insertions[key].orEmpty().filterNot { it == insertion }))
+    }
+
+    /** Excluir as Laterais: keep only the selected part/segment, delete everything around it. */
+    fun keepSelectedOnly() = _state.update { s ->
+        val v = s.current ?: return@update s
+        val sel = s.selectionFor(v)
+        if (s.usesRangeHandles) {
+            val start = sel.rangeStartUs
+            val end = if (sel.rangeEndUs > 0) sel.rangeEndUs else v.durationUs
+            s.copy(
+                mode = ModeType.TRIM, cutSelected = true,
+                selections = s.selections + (v.uri.toString() to sel.copy(rangeStartUs = start, rangeEndUs = end)),
+            )
+        } else {
+            val plan = s.currentPlans.firstOrNull { it.index == s.selectedPart } ?: return@update s
+            s.copy(
+                mode = ModeType.TRIM, cutSelected = true, selectedPart = null,
+                selections = s.selections + (v.uri.toString() to sel.copy(rangeStartUs = plan.startUs, rangeEndUs = plan.endUs)),
+            )
+        }
     }
 
     fun toggleHideAllPlus() = _state.update { it.copy(hideAllPlus = !it.hideAllPlus) }

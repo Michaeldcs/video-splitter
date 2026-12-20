@@ -17,6 +17,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -64,6 +68,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -137,6 +142,7 @@ fun SplitScreen(
     // "+" between parts: which boundary is being edited, and its import pickers.
     var plusAfterPart by remember { mutableStateOf<Int?>(null) }
     var textInsertAfter by remember { mutableStateOf<Int?>(null) }
+    var showTools by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     fun persist(uri: android.net.Uri) {
         runCatching {
@@ -158,7 +164,14 @@ fun SplitScreen(
         TopBar(
             title = "Video Splitter",
             onSettings = onSettings,
-            trailing = null,
+            trailing = {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("↩", color = if (state.undoSteps > 0) VsColors.Text else VsColors.TextTertiary, fontSize = 22.sp,
+                        modifier = Modifier.iosClickable { vm.undo() }.padding(horizontal = 6.dp))
+                    Text("↪", color = VsColors.Text, fontSize = 22.sp,
+                        modifier = Modifier.iosClickable { vm.redo() }.padding(horizontal = 6.dp))
+                }
+            },
         )
         Column(
             Modifier
@@ -307,6 +320,7 @@ fun SplitScreen(
                         )
                         GlassPill(if (deleted) "↩ Restaurar" else "🗑 Excluir Parte Selecionada", !deleted) { vm.toggleDeleteSelectedPart() }
                     }
+                    GlassPill("🗑 Excluir as Laterais (manter selecionada)", false, Modifier.fillMaxWidth()) { vm.keepSelectedOnly() }
                 }
                 // Aparar segments: tap left/middle/right, then delete the selected one.
                 if (state.cutSelected && state.usesRangeHandles) {
@@ -343,7 +357,7 @@ fun SplitScreen(
                 GlassPill("✂ Dividir", false, Modifier.fillMaxWidth()) { vm.cutHere(controller.positionUs) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassPill("✂️ Aparar", state.cutSelected && state.mode == ModeType.TRIM, Modifier.weight(1f)) { vm.trimMode() }
-                    GlassPill("✨ Efeitos", state.tool == Tool.EFFECTS, Modifier.weight(1f)) { vm.setTool(Tool.EFFECTS) }
+                    GlassPill("✨ Efeitos", state.tool == Tool.EFFECTS, Modifier.weight(1f)) { showTools = true; vm.setTool(Tool.EFFECTS) }
                     GlassPill(if (state.hideAllPlus) "Mostrar os +" else "🗑 Remover todos os +", state.hideAllPlus, Modifier.weight(1.4f)) { vm.toggleHideAllPlus() }
                 }
                 Text(
@@ -354,6 +368,16 @@ fun SplitScreen(
                 if (state.cutSelected && state.mode == ModeType.CUT_CENTER && !state.twoClips) Text("Arraste as alças no pedaço que quer tirar: o antes e o depois são juntados automaticamente num vídeo só.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
             }
 
+            GlassPill(
+                if (showTools) "✨ Ferramentas de Edição ▾" else "✨ Ferramentas de Edição ▸",
+                showTools, Modifier.fillMaxWidth(),
+            ) { showTools = !showTools }
+            AnimatedVisibility(
+                visible = showTools,
+                enter = fadeIn(tween(200)) + expandVertically(tween(300)),
+                exit = fadeOut(tween(160)) + shrinkVertically(tween(240)),
+            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Legenda / Figurinha-Emoji / Efeitos / Ajustes (labels as in the mockup) + Numerar
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 val b = 56.dp
@@ -397,6 +421,8 @@ fun SplitScreen(
                 } else {
                     Spacer(Modifier.fillMaxWidth().height(0.dp))
                 }
+            }
+            }
             }
 
             // 15s / 30s / 60s / 90s (WhatsApp Status) / Custom
@@ -445,51 +471,32 @@ fun SplitScreen(
     }
 
     plusAfterPart?.let { after ->
-        AlertDialog(
-            onDismissRequest = { plusAfterPart = null },
-            title = { Text("Adicionar no meio do vídeo") },
-            text = {
-                Column {
-                    TextButton(onClick = {
-                        insertPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }) { Text("🖼 Importar Foto") }
-                    TextButton(onClick = {
-                        insertVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                    }) { Text("🎬 Importar Vídeo") }
-                    TextButton(onClick = { textInsertAfter = after; plusAfterPart = null }) {
-                        Text("✏️ Escrever / Texto")
-                    }
-                    TextButton(onClick = { vm.dismissPlus(after); plusAfterPart = null }) {
-                        Text("🗑 Remover este +")
-                    }
+        ModalBottomSheet(onDismissRequest = { plusAfterPart = null }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+                Text("Inserir Mídia no Meio", color = VsColors.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(10.dp))
+                TextButton(onClick = {
+                    insertPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) { Text("🖼  Importar Foto", fontSize = 17.sp) }
+                TextButton(onClick = {
+                    insertVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                }) { Text("🎬  Importar Vídeo", fontSize = 17.sp) }
+                TextButton(onClick = { textInsertAfter = after; plusAfterPart = null }) {
+                    Text("✏️  Escrever / Texto", fontSize = 17.sp)
                 }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { plusAfterPart = null }) { Text("Cancelar") }
-            },
-        )
+                TextButton(onClick = { vm.dismissPlus(after); plusAfterPart = null }) {
+                    Text("🗑  Remover este +", fontSize = 17.sp, color = Color(0xFFFF453A))
+                }
+            }
+        }
     }
     textInsertAfter?.let { after ->
-        var draft by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { textInsertAfter = null },
-            title = { Text("Escrever / Texto") },
-            text = {
-                OutlinedTextField(
-                    value = draft, onValueChange = { draft = it },
-                    placeholder = { Text("Escreva o texto que entra no meio…") },
-                    minLines = 3, modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (draft.isNotBlank()) vm.addTextInsertion(after, draft)
-                    textInsertAfter = null
-                }) { Text("Inserir no meio") }
-            },
-            dismissButton = {
-                TextButton(onClick = { textInsertAfter = null }) { Text("Cancelar") }
+        CollageScreen(
+            onCancel = { textInsertAfter = null },
+            onInsert = { text, videoUri ->
+                if (text.isNotBlank()) vm.addTextInsertion(after, text)
+                if (videoUri != null) vm.addInsertion(after, videoUri, isVideo = true)
+                textInsertAfter = null
             },
         )
     }
@@ -1147,3 +1154,194 @@ private fun CustomDurationDialog(current: Double, onDismiss: () -> Unit, onConfi
 }
 
 internal fun parseDuration(text: String): Double? = Formatters.parseDuration(text)
+
+/**
+ * "Escrever & Vídeo" collage (Stories-style): white board on the dark theme,
+ * draggable text/stickers/hearts, an attached video inside the board, all
+ * controls below the board. Inserted between the film parts.
+ */
+@Composable
+private fun CollageScreen(onCancel: () -> Unit, onInsert: (String, android.net.Uri?) -> Unit) {
+    var title by remember { mutableStateOf("Momentos Incríveis") }
+    var subtitle by remember { mutableStateOf("Melhor dia de todos ❤️🍿") }
+    var stickers by remember { mutableStateOf(listOf("❤️", "💖", "✨")) }
+    var anim by remember { mutableStateOf(0) }
+    var color by remember { mutableStateOf(Color(0xFF5A3A22)) }
+    var font by remember { mutableStateOf(com.videosplitter.core.TextFont.CURSIVE_BOLD) }
+    var videoUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var videoMenu by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            videoUri = uri
+        }
+        videoMenu = false
+    }
+    // Draggable offsets for title, subtitle and each sticker.
+    var titleOff by remember { mutableStateOf(androidx.compose.ui.geometry.Offset(0f, 0f)) }
+    var subOff by remember { mutableStateOf(androidx.compose.ui.geometry.Offset(0f, 0f)) }
+    val stickerOffs = remember { mutableStateListOf<androidx.compose.ui.geometry.Offset>() }
+    val transition = rememberInfiniteTransition(label = "collageAnim")
+    val phase by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+        label = "collagePhase",
+    )
+    val animScale = when (anim) {
+        2 -> 1f + (kotlin.math.sin(phase * Math.PI * 2) * 0.08).toFloat() // pulsar
+        else -> 1f
+    }
+    val animAlpha = if (anim == 1) (0.35f + 0.65f * kotlin.math.abs(kotlin.math.sin(phase * Math.PI))).toFloat() else 1f // piscar
+    val animY = if (anim == 3) (kotlin.math.sin(phase * Math.PI * 2) * 10).toFloat() else 0f // flutuar
+
+    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxSize().background(Color(0xFF101216)).padding(horizontal = 16.dp)
+                .navigationBarsPadding().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Cancelar", color = VsColors.Text, fontSize = 16.sp, modifier = Modifier.iosClickable(onClick = onCancel))
+                Text("Escrever & Vídeo", color = VsColors.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                GlassPill("Concluir", true) {
+                    val composed = (listOf(title, subtitle) + stickers).filter { it.isNotBlank() }.joinToString(" ")
+                    onInsert(composed, videoUri)
+                }
+            }
+            // White board: drag items freely; controls stay below, never on top.
+            Box(
+                Modifier.fillMaxWidth().height(430.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFFF7F1E6)),
+            ) {
+                Column(
+                    Modifier.fillMaxSize().padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        title.ifBlank { "Escreva um título" },
+                        color = color, fontFamily = composeFont(font), fontSize = 34.sp, maxLines = 2,
+                        modifier = Modifier
+                            .offset(x = titleOff.x.dp, y = (titleOff.y + animY).dp)
+                            .graphicsLayer(scaleX = animScale, scaleY = animScale, alpha = animAlpha)
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, drag -> change.consume(); titleOff += drag }
+                            },
+                    )
+                    Text(
+                        subtitle,
+                        color = Color(0xFF5A4632), fontSize = 15.sp, maxLines = 2,
+                        modifier = Modifier
+                            .offset(x = subOff.x.dp, y = subOff.y.dp)
+                            .clip(RoundedCornerShape(6.dp)).background(Color(0xFFEADFC8))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, drag -> change.consume(); subOff += drag }
+                            },
+                    )
+                    if (videoUri != null) {
+                        Box(
+                            Modifier.fillMaxWidth(0.86f).height(150.dp).clip(RoundedCornerShape(14.dp))
+                                .border(3.dp, Color.White, RoundedCornerShape(14.dp))
+                                .iosClickable { videoMenu = true },
+                        ) {
+                            VideoFrame(videoUri, 1_000_000, Modifier.fillMaxSize(), widthPx = 480)
+                            Text("🎬", fontSize = 20.sp, modifier = Modifier.align(Alignment.TopStart).padding(8.dp))
+                        }
+                        if (videoMenu) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                GlassPill("🗑 Apagar vídeo", false) { videoUri = null; videoMenu = false }
+                                GlassPill("🔁 Substituir", false) {
+                                    videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        stickers.forEachIndexed { i, st ->
+                            while (stickerOffs.size <= i) stickerOffs.add(androidx.compose.ui.geometry.Offset(0f, 0f))
+                            Text(
+                                st, fontSize = 30.sp,
+                                modifier = Modifier
+                                    .offset(x = stickerOffs[i].x.dp, y = (stickerOffs[i].y + animY).dp)
+                                    .graphicsLayer(scaleX = animScale, scaleY = animScale, alpha = animAlpha)
+                                    .pointerInput(i) {
+                                        detectDragGestures { change, drag ->
+                                            change.consume(); stickerOffs[i] = stickerOffs[i] + drag
+                                        }
+                                    },
+                            )
+                        }
+                    }
+                }
+            }
+            Text("Arraste os itens para organizar no quadro", color = VsColors.TextTertiary, fontSize = 12.sp)
+            // Controls below the board.
+            OutlinedTextField(
+                value = title, onValueChange = { title = it }, label = { Text("Aa Texto (título)") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+            )
+            OutlinedTextField(
+                value = subtitle, onValueChange = { subtitle = it }, label = { Text("Subtítulo") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+            )
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    "Clássico" to com.videosplitter.core.TextFont.SERIF_BOLD,
+                    "Cursivo" to com.videosplitter.core.TextFont.CURSIVE_BOLD,
+                    "Neon" to com.videosplitter.core.TextFont.CONDENSED,
+                    "Negrito" to com.videosplitter.core.TextFont.BLACK,
+                    "Máquina" to com.videosplitter.core.TextFont.SERIF_MONO,
+                ).forEach { (label, f) ->
+                    GlassPill(label, font == f) { font = f }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(
+                    Color(0xFFE53935), Color(0xFFFB8C00), Color(0xFFFFD60A), Color(0xFFFF7EB9),
+                    Color(0xFF0A84FF), Color.White, Color.Black, Color(0xFF5A3A22),
+                ).forEach { c ->
+                    Box(
+                        Modifier.size(34.dp).clip(CircleShape).background(c)
+                            .border(if (color == c) 3.dp else 1.dp, if (color == c) VsColors.Yellow else Color.White.copy(alpha = 0.3f), CircleShape)
+                            .iosClickable { color = c },
+                    )
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("❤️", "💖", "✨", "😍", "🍿", "⭐", "🎉").forEach { st ->
+                    GlassPill(st, false) { stickers = stickers + st }
+                }
+                GlassPill("+ Adicionar", false) { stickers = stickers + "✨" }
+                if (stickers.isNotEmpty()) GlassPill("🗑 Tirar figurinha", false) { stickers = stickers.dropLast(1) }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                GlassPill("🎬 +Vídeo no quadro", videoUri != null) {
+                    videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                }
+                GlassPill("✏️ Desenhar", false) { stickers = stickers + "〰️" }
+                GlassPill("❤️ Corações", false) { stickers = stickers + listOf("❤️", "💖") }
+            }
+            SectionLabel("Animar")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0 to "Parado", 1 to "Piscar", 2 to "Pulsar", 3 to "Flutuar").forEach { (a, label) ->
+                    GlassPill(label, anim == a) { anim = a }
+                }
+            }
+            GlassPill("Inserir no Filme ✨", true, Modifier.fillMaxWidth()) {
+                val composed = (listOf(title, subtitle) + stickers).filter { it.isNotBlank() }.joinToString(" ")
+                onInsert(composed, videoUri)
+            }
+            Text(
+                "Este bloco será inserido entre as partes do filme",
+                color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 16.dp),
+            )
+        }
+    }
+}

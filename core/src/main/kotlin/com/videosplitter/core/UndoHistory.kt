@@ -10,16 +10,19 @@ package com.videosplitter.core
  */
 class UndoHistory<T>(private val limit: Int = 200) {
     private val stack = ArrayDeque<T>()
+    private val redoStack = ArrayDeque<T>()
     private var lastKey: String? = null
     private var origin: T? = null
     private var hasOrigin = false
 
     val size: Int get() = stack.size
     val canUndo: Boolean get() = stack.isNotEmpty()
+    val canRedo: Boolean get() = redoStack.isNotEmpty()
 
     fun record(before: T, key: String? = null) {
         if (key != null && key == lastKey && stack.isNotEmpty()) return
         if (!hasOrigin) { origin = before; hasOrigin = true }
+        redoStack.clear()
         stack.addLast(before)
         if (stack.size > limit) stack.removeFirst()
         lastKey = key
@@ -28,9 +31,10 @@ class UndoHistory<T>(private val limit: Int = 200) {
     /** Ends the current group: the next change is its own undo step even with the same key. */
     fun breakGroup() { lastKey = null }
 
-    fun undo(): T? {
+    fun undo(current: T? = null): T? {
         lastKey = null
         val prev = stack.removeLastOrNull() ?: return null
+        if (current != null) redoStack.addLast(current)
         if (stack.isEmpty()) { origin = null; hasOrigin = false }
         return prev
     }
@@ -44,5 +48,12 @@ class UndoHistory<T>(private val limit: Int = 200) {
         return o as T
     }
 
-    fun clear() { stack.clear(); lastKey = null; origin = null; hasOrigin = false }
+    fun redo(current: T? = null): T? {
+        lastKey = null
+        val next = redoStack.removeLastOrNull() ?: return null
+        if (current != null) stack.addLast(current)
+        return next
+    }
+
+    fun clear() { stack.clear(); redoStack.clear(); lastKey = null; origin = null; hasOrigin = false }
 }
