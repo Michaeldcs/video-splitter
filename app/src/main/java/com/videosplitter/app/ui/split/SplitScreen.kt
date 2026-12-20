@@ -209,8 +209,8 @@ fun SplitScreen(
                 GlassPill("💾 Salvar como rascunho", true, Modifier.fillMaxWidth()) {
                     vm.saveDraft(); showLeaveDialog = false; onBack()
                 }
-                GlassPill("↪ Sair", false, Modifier.fillMaxWidth()) {
-                    showLeaveDialog = false; onBack()
+                GlassPill("↪ Sair sem salvar", false, Modifier.fillMaxWidth()) {
+                    vm.discardDraft(); showLeaveDialog = false; onBack()
                 }
                 GlassPill("✏️ Continuar editando", false, Modifier.fillMaxWidth()) {
                     showLeaveDialog = false

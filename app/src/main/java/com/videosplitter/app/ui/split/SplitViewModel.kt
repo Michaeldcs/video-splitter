@@ -171,7 +171,18 @@ class SplitViewModel : ViewModel() {
     }
 
     /** Salvar como rascunho: cortes, partes apagadas e inserções ficam guardados. */
+    var discardOnExit = false
+    /** Sair (vermelho) = apagar: não salva e apaga o rascunho desse vídeo. */
+    fun discardDraft() {
+        discardOnExit = true
+        val v = _state.value.current ?: return
+        com.videosplitter.app.data.Drafts.list(AppGraph.appContext)
+            .filter { it.uri == v.uri.toString() }
+            .forEach { com.videosplitter.app.data.Drafts.delete(AppGraph.appContext, it.id) }
+    }
+
     fun saveDraft(): Boolean {
+        if (discardOnExit) return false
         val s = _state.value
         val v = s.current ?: return false
         val points = if (s.mode == ModeType.CUSTOM_POINTS) s.selectionFor(v).customPointsUs
