@@ -742,7 +742,7 @@ private fun MarkerStrip(
         val baseUsPerPx = maxOf(typicalClip / (viewportPx / 3f), 1f).let { minOf(it, duration / viewportPx) }
         // Pinch stretches the strip itself (like CapCut): each cell keeps the same slice
         // of time and gets wider/narrower, so markers and minutes spread apart smoothly.
-        val baseCellPx = with(density) { 56.dp.toPx() }
+        val baseCellPx = with(density) { 96.dp.toPx() }
         val cellPx = baseCellPx * zoom.coerceIn(0.04f, 16f)
         val cellUs = (baseCellPx * baseUsPerPx).toLong().coerceAtLeast(1)
         val usPerPx = (cellUs / cellPx).coerceAtLeast(1f)

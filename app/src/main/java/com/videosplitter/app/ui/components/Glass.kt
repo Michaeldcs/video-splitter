@@ -272,7 +272,7 @@ fun GlassPill(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(text, color = fg, fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+        Text(text, color = fg, fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
         if (subtitle != null) Text(subtitle, color = fg.copy(alpha = 0.75f), fontSize = 11.sp, maxLines = 1)
     }
 }
@@ -346,7 +346,7 @@ fun RoundToolButton(
             contentAlignment = Alignment.Center,
             content = icon,
         )
-        Text(caption, color = if (selected) VsColors.Yellow else VsColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp), maxLines = 1)
+        Text(caption, color = if (selected) VsColors.Yellow else VsColors.TextSecondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp), maxLines = 1)
     }
 }
 
