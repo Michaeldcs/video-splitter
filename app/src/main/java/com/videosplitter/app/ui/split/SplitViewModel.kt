@@ -481,6 +481,19 @@ class SplitViewModel : ViewModel() {
 
     fun clearSplitPoints() = updateSelection { _, sel -> sel.copy(customPointsUs = emptyList()) }
 
+    /** "−" between parts: join them again by removing that cut point. */
+    fun joinAt(boundaryUs: Long) = _state.update { s ->
+        val v = s.current ?: return@update s
+        val bounds = s.plansFor(v).map { it.startUs }.filter { it > 0 }
+        val points = bounds.filter { kotlin.math.abs(it - boundaryUs) > 1_000_000 }
+        val sel = s.selectionFor(v).copy(customPointsUs = points)
+        s.copy(
+            mode = ModeType.CUSTOM_POINTS, cutSelected = points.isNotEmpty(),
+            selections = s.selections + (v.uri.toString() to sel),
+            deletedParts = emptyMap(), selectedPart = null,
+        )
+    }
+
     /**
      * "Cortar aqui": cut at the playhead, as many times as wanted. Existing parts
      * (30/60/90s) become fixed cut points and the new cut is added between them.

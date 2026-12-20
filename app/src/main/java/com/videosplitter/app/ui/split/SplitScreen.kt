@@ -231,6 +231,8 @@ fun SplitScreen(
                     onTapPlus = { plusAfterPart = it },
                     onMoveEdge = vm::moveSegmentEdge,
                     onTapSegment = vm::selectRangeSegment,
+                    onDivide = { vm.cutHere(controller.positionUs) },
+                    onJoinAt = vm::joinAt,
                 )
                 Text(
                     if (!state.cutSelected) "Vídeo limpo, sem corte. Toca em 30s, 60s, 90s ou Aparar pra aparecerem as partes."
@@ -343,7 +345,6 @@ fun SplitScreen(
                         GlassPill("🗑 Apagar este pedaço", true) { vm.deleteRangeSegment() }
                     }
                 }
-                GlassPill("✂ Dividir", false, Modifier.fillMaxWidth()) { vm.cutHere(controller.positionUs) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassPill("✂️ Aparar", state.cutSelected && state.mode == ModeType.TRIM, Modifier.weight(1f)) { vm.trimMode() }
                     GlassPill("✨ Efeitos", state.tool == Tool.EFFECTS, Modifier.weight(1f)) { showTools = true; vm.setTool(Tool.EFFECTS) }

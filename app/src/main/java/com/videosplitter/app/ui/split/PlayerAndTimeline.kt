@@ -677,6 +677,8 @@ fun Filmstrip(
     onTapPlus: (Int) -> Unit = {},
     onMoveEdge: (Int, Boolean, Long) -> Unit = { _, _, _ -> },
     onTapSegment: (Int) -> Unit = {},
+    onDivide: () -> Unit = {},
+    onJoinAt: (Long) -> Unit = {},
 ) {
     var zoom by remember(video.uri) { mutableFloatStateOf(1f) }
     var jump by remember(video.uri) { mutableStateOf(0) } // +n = go to end, -n = go to start
@@ -692,7 +694,7 @@ fun Filmstrip(
                 jump = if (jump < 0) jump - 1 else -1
             }
             GlassPill("−", false) { zoom = (zoom / 1.6f).coerceAtLeast(0.04f) }
-            GlassPill("Tudo", zoom <= 0.05f) { zoom = 0.04f }
+            GlassPill("✂ Dividir", true) { onDivide() }
             Text(
                 "🔍 ${String.format("%.1f", zoom)}x  •  pinça pra aumentar/diminuir",
                 color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.weight(1f),
@@ -712,7 +714,7 @@ fun Filmstrip(
             else MarkerStrip(
                 video, if (state.cutSelected) plans else emptyList(), controller, onLongPress, zoom, jump,
                 deletedParts = deletedParts, selectedPart = selectedPart, onTapPart = onTapPart,
-                insertions = insertions,
+                insertions = insertions, onJoinAt = onJoinAt,
                 dismissedPlus = if (state.hideAllPlus) plans.map { it.index }.toSet() else dismissedPlus,
                 onTapPlus = onTapPlus, onMoveEdge = onMoveEdge,
             )
@@ -727,6 +729,7 @@ private fun MarkerStrip(
     deletedParts: Set<Int> = emptySet(), selectedPart: Int? = null, onTapPart: (Int) -> Unit = {},
     insertions: List<TimelineInsertion> = emptyList(), dismissedPlus: Set<Int> = emptySet(),
     onTapPlus: (Int) -> Unit = {}, onMoveEdge: (Int, Boolean, Long) -> Unit = { _, _, _ -> },
+    onJoinAt: (Long) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val duration = video.durationUs.coerceAtLeast(1)
@@ -881,6 +884,20 @@ private fun MarkerStrip(
                                     if (count > 0) "$count" else "+",
                                     color = Color.Black, fontSize = 14.sp, maxLines = 1,
                                 )
+                            }
+                        }
+                        // "−" at each separation (same spot as the + below): tap joins again.
+                        plans.dropLast(1).filter { it.endUs in startUs until endUs }.forEach { plan ->
+                            val xDp = with(density) { ((plan.endUs - startUs) / usPerPx).toDp() }
+                            Box(
+                                Modifier.align(Alignment.TopStart).offset(x = xDp - 11.dp, y = (-2).dp)
+                                    .size(22.dp).clip(CircleShape)
+                                    .background(Color(0xFF2E333D))
+                                    .border(1.5.dp, VsColors.Yellow, CircleShape)
+                                    .iosClickable { onJoinAt(plan.endUs) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("−", color = VsColors.Yellow, fontSize = 16.sp, maxLines = 1)
                             }
                         }
                         // Drag handles on the selected part's edges: shrink/grow the part.
