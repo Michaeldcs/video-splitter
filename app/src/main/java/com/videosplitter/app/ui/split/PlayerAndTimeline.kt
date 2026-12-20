@@ -196,7 +196,7 @@ fun VideoPreview(
     Box(
         modifier
             .fillMaxWidth()
-            .aspectRatio(16f / 10f)
+            .aspectRatio(16f / 8.2f)
             .clip(RoundedCornerShape(22.dp))
             .background(Color.Black),
     ) {
