@@ -45,6 +45,16 @@ data class SplitUiState(
     val loading: Boolean = false,
     val selected: Int = 0,
     val mode: ModeType = ModeType.DURATION,
+    /**
+     * False = clean video, nothing cut yet (the way the screen opens). The cut parts
+     * only appear after tapping 15/30/60/90s, Aparar or Juntar; tapping the same
+     * button again deselects and the timeline goes clean again.
+     */
+    val cutSelected: Boolean = false,
+    /** Deleted parts per video Uri (plan indexes, 1-based): not exported. */
+    val deletedParts: Map<String, Set<Int>> = emptyMap(),
+    /** Part tapped on the timeline of the current video (plan index), if any. */
+    val selectedPart: Int? = null,
     /** Seconds per clip for the Duration mode (pills 15 / 30 / 60 / Custom). */
     val durationSeconds: Double = 30.0,
     val whatsAppSeconds: Int = 60,
@@ -99,7 +109,12 @@ data class SplitUiState(
         try { SplitPlanner.plan(v.durationUs, modeFor(v), v.sizeBytes) } catch (e: PlanException) { emptyList() } catch (e: IllegalArgumentException) { emptyList() }
 
     val currentPlans: List<ClipPlan> get() = current?.let { plansFor(it) } ?: emptyList()
-    val totalClips: Int get() = videos.sumOf { plansFor(it).size }
+    fun deletedFor(v: VideoInfo): Set<Int> = deletedParts[v.uri.toString()].orEmpty()
+    /** Clips that will actually be exported (deleted parts left out). */
+    val totalClips: Int get() = if (!cutSelected) 0 else videos.sumOf { v ->
+        val plans = plansFor(v)
+        plans.count { it.index !in deletedFor(v) }
+    }
     val batchSummary: String get() = QueueMath.batchSummary(videos.size, totalClips)
     val splitInfo: String get() = QueueMath.splitInfo(currentPlans)
 
@@ -164,16 +179,42 @@ class SplitViewModel : ViewModel() {
         if (opening && tool == Tool.NUMBER) numberAllClips()
     }
 
-    fun setDurationPill(seconds: Double) = _state.update { it.copy(mode = ModeType.DURATION, durationSeconds = seconds) }
-    fun setMode(mode: ModeType) = _state.update { it.copy(mode = mode) }
-    fun setWhatsApp(seconds: Int) = _state.update { it.copy(mode = ModeType.WHATSAPP, whatsAppSeconds = seconds) }
+    /** Tap 15/30/60/90s: cuts appear. Tap the same one again: deselect, clean video. */
+    fun setDurationPill(seconds: Double) = _state.update { s ->
+        if (s.cutSelected && s.mode == ModeType.DURATION && s.durationSeconds == seconds) {
+            s.copy(cutSelected = false, deletedParts = emptyMap(), selectedPart = null)
+        } else {
+            s.copy(mode = ModeType.DURATION, durationSeconds = seconds, cutSelected = true, deletedParts = emptyMap(), selectedPart = null)
+        }
+    }
+    fun setMode(mode: ModeType) = _state.update { it.copy(mode = mode, cutSelected = true, deletedParts = emptyMap(), selectedPart = null) }
+    fun setWhatsApp(seconds: Int) = _state.update { it.copy(mode = ModeType.WHATSAPP, whatsAppSeconds = seconds, cutSelected = true, deletedParts = emptyMap(), selectedPart = null) }
+
+    /** Tap a cut part on the timeline to select it (then delete or restore it). */
+    fun selectPart(index: Int?) = _state.update { it.copy(selectedPart = index) }
+
+    /** Delete / restore the selected part. Deleted parts are not exported/posted. */
+    fun toggleDeleteSelectedPart() = _state.update { s ->
+        val v = s.current ?: return@update s
+        val part = s.selectedPart ?: return@update s
+        val key = v.uri.toString()
+        val current = s.deletedParts[key].orEmpty()
+        val next = if (part in current) current - part else current + part
+        s.copy(deletedParts = s.deletedParts + (key to next))
+    }
     fun setQuantity(n: Int) = _state.update { it.copy(quantity = n.coerceIn(1, 999)) }
     fun setFileSize(mb: Int) = _state.update { it.copy(fileSizeMb = mb.coerceIn(1, 4000)) }
     fun setTwoClips(v: Boolean) = _state.update { it.copy(twoClips = v) }
-    /** Aparar: save only the range between the yellow handles. */
-    fun trimMode() = _state.update { it.copy(mode = ModeType.TRIM) }
+    /** Aparar: save only the range between the yellow handles. Tap again: clean video. */
+    fun trimMode() = _state.update { s ->
+        if (s.cutSelected && s.mode == ModeType.TRIM) s.copy(cutSelected = false, deletedParts = emptyMap(), selectedPart = null)
+        else s.copy(mode = ModeType.TRIM, cutSelected = true, deletedParts = emptyMap(), selectedPart = null)
+    }
     /** Juntar partes: remove the selected middle and join before + after into one file. */
-    fun joinPartsMode() = _state.update { it.copy(mode = ModeType.CUT_CENTER, twoClips = false) }
+    fun joinPartsMode() = _state.update { s ->
+        if (s.cutSelected && s.mode == ModeType.CUT_CENTER && !s.twoClips) s.copy(cutSelected = false, deletedParts = emptyMap(), selectedPart = null)
+        else s.copy(mode = ModeType.CUT_CENTER, twoClips = false, cutSelected = true, deletedParts = emptyMap(), selectedPart = null)
+    }
     fun setResolution(r: Resolution) = _state.update { it.copy(resolution = r) }
     fun setClipSequence(v: Boolean) = _state.update { it.copy(clipSequence = v) }
 
@@ -412,7 +453,11 @@ class SplitViewModel : ViewModel() {
     fun export(onDone: () -> Unit) {
         val s = _state.value
         if (s.videos.isEmpty() || s.exporting) return
-        val empty = s.videos.filter { s.plansFor(it).isEmpty() }
+        if (!s.cutSelected) {
+            _state.update { it.copy(error = "Escolhe 30s, 60s, 90s ou Aparar primeiro: aí as partes cortadas aparecem.") }
+            return
+        }
+        val empty = s.videos.filter { v -> s.plansFor(v).none { it.index !in s.deletedFor(v) } }
         if (empty.isNotEmpty()) {
             _state.update { it.copy(error = "Check the split settings: ${empty.first().displayName} would give no clips.") }
             return
@@ -437,7 +482,10 @@ class SplitViewModel : ViewModel() {
                 saturation = s.saturation,
                 twoClips = s.twoClips,
             )
-            AppGraph.repository.enqueueSplit(s.videos, settings, s.selections)
+            val selections = s.videos.associate { v ->
+                v.uri.toString() to s.selectionFor(v).copy(deletedParts = s.deletedFor(v))
+            }
+            AppGraph.repository.enqueueSplit(s.videos, settings, selections)
             _state.update { it.copy(exporting = false) }
             onDone()
         }

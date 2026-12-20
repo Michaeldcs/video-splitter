@@ -80,6 +80,8 @@ data class ExportJobEntity(
     val scheduledAt: Long? = null,
     /** Clip ids removed from the status sequence, comma-separated. */
     val hiddenClipIds: String = "",
+    /** Plan indexes (1-based) the user deleted on the timeline, comma-separated. */
+    val excludedClips: String = "",
 ) {
     fun toProgress() = JobProgress(label, status, totalClips, doneClips, currentFraction)
     val hasOverlay: Boolean get() = layers.isNotBlank() || clipSequence

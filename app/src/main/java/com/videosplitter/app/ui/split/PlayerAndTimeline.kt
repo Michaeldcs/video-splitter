@@ -551,6 +551,9 @@ fun Filmstrip(
     controller: PreviewController,
     onLongPress: (Long) -> Unit,
     onRangeChange: (Long, Long) -> Unit,
+    deletedParts: Set<Int> = emptySet(),
+    selectedPart: Int? = null,
+    onTapPart: (Int) -> Unit = {},
 ) {
     var zoom by remember(video.uri) { mutableFloatStateOf(1f) }
     var jump by remember(video.uri) { mutableStateOf(0) } // +n = go to end, -n = go to start
@@ -574,17 +577,25 @@ fun Filmstrip(
             }
         }
         Box(Modifier.pinchZoom { zoomChange -> zoom = (zoom * zoomChange).coerceIn(0.04f, 16f) }) {
-            if (state.usesRangeHandles) RangeStrip(video, state, controller, onRangeChange, zoom, jump)
-            else MarkerStrip(video, plans, controller, onLongPress, zoom, jump)
+            if (state.cutSelected && state.usesRangeHandles) RangeStrip(video, state, controller, onRangeChange, zoom, jump)
+            else MarkerStrip(
+                video, if (state.cutSelected) plans else emptyList(), controller, onLongPress, zoom, jump,
+                deletedParts = deletedParts, selectedPart = selectedPart, onTapPart = onTapPart,
+            )
         }
     }
 }
 
 @Composable
-private fun MarkerStrip(video: VideoInfo, plans: List<ClipPlan>, controller: PreviewController, onLongPress: (Long) -> Unit, zoom: Float = 1f, jump: Int = 0) {
+private fun MarkerStrip(
+    video: VideoInfo, plans: List<ClipPlan>, controller: PreviewController, onLongPress: (Long) -> Unit,
+    zoom: Float = 1f, jump: Int = 0,
+    deletedParts: Set<Int> = emptySet(), selectedPart: Int? = null, onTapPart: (Int) -> Unit = {},
+) {
     val density = LocalDensity.current
     val duration = video.durationUs.coerceAtLeast(1)
-    val bounds = remember(plans) { (plans.map { it.startUs } + duration).distinct().sorted() }
+    // No plans = clean video (nothing selected yet): no cut markers at all.
+    val bounds = remember(plans) { if (plans.isEmpty()) emptyList() else (plans.map { it.startUs } + duration).distinct().sorted() }
     val typicalClip = plans.firstOrNull()?.durationUs ?: duration
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val viewportPx = with(density) { maxWidth.toPx() }
@@ -603,6 +614,8 @@ private fun MarkerStrip(video: VideoInfo, plans: List<ClipPlan>, controller: Pre
             else if (jump < 0) listState.animateScrollToItem(0)
         }
         val onLong by rememberUpdatedState(onLongPress)
+        val onTap by rememberUpdatedState(onTapPart)
+        val currentPlans by rememberUpdatedState(plans)
         Column {
             LazyRow(state = listState, modifier = Modifier.fillMaxWidth().height(78.dp)) {
                 items(cells) { i ->
@@ -615,7 +628,12 @@ private fun MarkerStrip(video: VideoInfo, plans: List<ClipPlan>, controller: Pre
                             .fillMaxHeight()
                             .pointerInput(startUs) {
                                 detectTapGestures(
-                                    onTap = { o -> controller.seekTo(startUs + (o.x * usPerPx).toLong()) },
+                                    onTap = { o ->
+                                        val t = startUs + (o.x * usPerPx).toLong()
+                                        controller.seekTo(t)
+                                        // Tap a cut part to select it (delete/restore buttons appear).
+                                        currentPlans.firstOrNull { t in it.startUs until it.endUs }?.let { onTap(it.index) }
+                                    },
                                     onLongPress = { o -> onLong(startUs + (o.x * usPerPx).toLong()) },
                                 )
                             },
@@ -644,6 +662,23 @@ private fun MarkerStrip(video: VideoInfo, plans: List<ClipPlan>, controller: Pre
                                     drawRect(VsColors.Yellow, topLeft = Offset(x - 1.5.dp.toPx(), 0f), size = androidx.compose.ui.geometry.Size(3.dp.toPx(), stripBottom + 4.dp.toPx()))
                                 }
                             }
+                            // deleted parts: dark with a red X; selected part: yellow frame
+                            for (plan in plans) {
+                                if (plan.endUs <= startUs || plan.startUs >= endUs) continue
+                                val x1 = ((plan.startUs - startUs) / usPerPx).coerceIn(0f, size.width)
+                                val x2 = ((plan.endUs - startUs) / usPerPx).coerceIn(0f, size.width)
+                                if (plan.index in deletedParts) {
+                                    drawRect(Color.Black.copy(alpha = 0.72f), topLeft = Offset(x1, stripTop), size = androidx.compose.ui.geometry.Size(x2 - x1, 46.dp.toPx()))
+                                    drawLine(Color(0xFFFF453A), Offset(x1, stripTop), Offset(x2, stripBottom), strokeWidth = 3.dp.toPx())
+                                    drawLine(Color(0xFFFF453A), Offset(x1, stripBottom), Offset(x2, stripTop), strokeWidth = 3.dp.toPx())
+                                }
+                                if (plan.index == selectedPart) {
+                                    drawRect(VsColors.Yellow, topLeft = Offset(x1, stripTop - 2.dp.toPx()), size = androidx.compose.ui.geometry.Size(x2 - x1, 3.dp.toPx()))
+                                    drawRect(VsColors.Yellow, topLeft = Offset(x1, stripBottom), size = androidx.compose.ui.geometry.Size(x2 - x1, 3.dp.toPx()))
+                                    drawRect(VsColors.Yellow, topLeft = Offset(x1, stripTop), size = androidx.compose.ui.geometry.Size(3.dp.toPx(), 46.dp.toPx()))
+                                    drawRect(VsColors.Yellow, topLeft = Offset(x2 - 3.dp.toPx(), stripTop), size = androidx.compose.ui.geometry.Size(3.dp.toPx(), 46.dp.toPx()))
+                                }
+                            }
                             // playhead
                             val p = controller.positionUs
                             if (p in startUs until endUs) {
@@ -652,6 +687,16 @@ private fun MarkerStrip(video: VideoInfo, plans: List<ClipPlan>, controller: Pre
                             }
                         }
                         // time labels under markers in this cell
+                        // part number at the start of each cut part
+                        plans.filter { it.startUs in startUs until endUs }.forEach { plan ->
+                            val xDp = with(density) { ((plan.startUs - startUs) / usPerPx).toDp() }
+                            Text(
+                                "${plan.index}", color = if (plan.index in deletedParts) Color(0xFFFF453A) else VsColors.Yellow,
+                                fontSize = 11.sp, maxLines = 1,
+                                modifier = Modifier.align(Alignment.TopStart).offset(x = xDp + 3.dp, y = 9.dp)
+                                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp)).padding(horizontal = 3.dp),
+                            )
+                        }
                         bounds.filter { (zoom >= 0.25f || it == 0L || it == duration) && (it in startUs until endUs || (it == duration && endUs == duration)) }.forEach { b ->
                             val xDp = with(density) { ((b - startUs) / usPerPx).toDp() }
                             Text(

@@ -180,14 +180,39 @@ fun SplitScreen(
                         if (vm.state.value.selectionFor(v).customPointsUs.size == before) vm.addSplitPoint(t)
                     },
                     onRangeChange = vm::setRange,
+                    deletedParts = state.deletedFor(v),
+                    selectedPart = state.selectedPart,
+                    onTapPart = vm::selectPart,
                 )
-                Text(state.splitInfo, color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassPill("✂️ Aparar", state.mode == ModeType.TRIM, Modifier.weight(1f)) { vm.trimMode() }
-                    GlassPill("🔗 Juntar partes", state.mode == ModeType.CUT_CENTER && !state.twoClips, Modifier.weight(1.2f)) { vm.joinPartsMode() }
+                Text(
+                    if (!state.cutSelected) "Vídeo limpo, sem corte. Toca em 30s, 60s, 90s ou Aparar pra aparecerem as partes."
+                    else state.splitInfo + if (state.deletedFor(v).isNotEmpty()) " • ${state.deletedFor(v).size} parte(s) apagada(s)" else "",
+                    color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp),
+                )
+                // Selected cut part: delete it (it will not be exported/posted) or restore it.
+                val selPart = state.selectedPart
+                if (state.cutSelected && selPart != null && !state.usesRangeHandles) {
+                    val plan = state.currentPlans.firstOrNull { it.index == selPart }
+                    val deleted = selPart in state.deletedFor(v)
+                    Row(
+                        Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "Parte $selPart" + (plan?.let { " • ${Formatters.clipLength(it.durationUs)}" } ?: "") +
+                                if (deleted) " (apagada)" else "",
+                            color = VsColors.Text, fontSize = 14.sp, modifier = Modifier.weight(1f),
+                        )
+                        GlassPill(if (deleted) "↩ Restaurar" else "🗑 Apagar esta parte", !deleted) { vm.toggleDeleteSelectedPart() }
+                    }
                 }
-                if (state.mode == ModeType.TRIM) Text("Arraste as alças amarelas: só esse pedaço é salvo.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
-                if (state.mode == ModeType.CUT_CENTER && !state.twoClips) Text("Arraste as alças no pedaço que quer tirar: o antes e o depois são juntados automaticamente num vídeo só.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassPill("✂️ Aparar", state.cutSelected && state.mode == ModeType.TRIM, Modifier.weight(1f)) { vm.trimMode() }
+                    GlassPill("🔗 Juntar partes", state.cutSelected && state.mode == ModeType.CUT_CENTER && !state.twoClips, Modifier.weight(1.2f)) { vm.joinPartsMode() }
+                }
+                if (state.cutSelected && state.mode == ModeType.TRIM) Text("Arraste as alças amarelas: só esse pedaço é salvo. Toca em Aparar de novo pra limpar.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
+                if (state.cutSelected && state.mode == ModeType.CUT_CENTER && !state.twoClips) Text("Arraste as alças no pedaço que quer tirar: o antes e o depois são juntados automaticamente num vídeo só.", color = VsColors.TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
             }
 
             // Legenda / Figurinha-Emoji / Efeitos / Ajustes (labels as in the mockup) + Numerar
@@ -237,7 +262,7 @@ fun SplitScreen(
 
             // 15s / 30s / 60s / 90s (WhatsApp Status) / Custom
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val isDuration = state.mode == ModeType.DURATION
+                val isDuration = state.cutSelected && state.mode == ModeType.DURATION
                 listOf(15.0, 30.0, 60.0, 90.0).forEach { s ->
                     GlassPill("${s.toInt()}s", isDuration && state.durationSeconds == s, Modifier.weight(1f)) { vm.setDurationPill(s) }
                 }
@@ -268,7 +293,11 @@ fun SplitScreen(
                 Text(it, color = VsColors.Danger, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp).iosClickable(haptic = false) { vm.clearError() })
             }
             YellowButton(
-                text = if (state.videos.size > 1) "SPLIT & EXPORT ALL" else "SPLIT & EXPORT",
+                text = when {
+                    !state.cutSelected -> "ESCOLHE 30s / 60s / 90s OU APARAR"
+                    state.videos.size > 1 -> "SPLIT & EXPORT ALL"
+                    else -> "SPLIT & EXPORT"
+                },
                 enabled = state.videos.isNotEmpty() && !state.exporting && state.totalClips > 0,
             ) { gate { vm.export(onExported) } }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TextAction("Cancel", onClick = onBack) }

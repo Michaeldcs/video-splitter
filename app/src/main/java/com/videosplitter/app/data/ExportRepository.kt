@@ -33,6 +33,8 @@ data class PerVideoSelection(
     val customPointsUs: List<Long> = emptyList(),
     val rangeStartUs: Long = 0,
     val rangeEndUs: Long = 0,
+    /** Plan indexes (1-based) deleted on the timeline; they are not exported. */
+    val deletedParts: Set<Int> = emptySet(),
 )
 
 fun ExportJobEntity.splitMode(): SplitMode = when (modeType) {
@@ -85,6 +87,7 @@ class ExportRepository(private val context: Context, val dao: ExportDao) {
                 rangeStartUs = sel.rangeStartUs,
                 rangeEndUs = if (sel.rangeEndUs > 0) sel.rangeEndUs else v.durationUs,
                 twoClips = settings.twoClips,
+                excludedClips = sel.deletedParts.sorted().joinToString(","),
                 resolution = settings.resolution,
                 clipSequence = settings.clipSequence,
                 layers = settings.layers,
@@ -95,7 +98,8 @@ class ExportRepository(private val context: Context, val dao: ExportDao) {
                 keptFinishedOnCancel = AppGraph.prefs.keepFinishedOnCancel.value,
             )
             val estimate = SplitPlanner.countClips(v.durationUs, draft.splitMode(), v.sizeBytes)
-            ids += dao.insertJob(draft.copy(totalClips = estimate))
+            val kept = (estimate - sel.deletedParts.count { it in 1..estimate }).coerceAtLeast(0)
+            ids += dao.insertJob(draft.copy(totalClips = kept))
         }
         ExportScheduler.enqueue(context)
         return ids

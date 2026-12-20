@@ -169,6 +169,11 @@ class ExportWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 val keys = withContext(Dispatchers.IO) { VideoProbe.keyframes(ctx, source) }
                 plans = KeyframeSnapper.snap(plans, keys, job.durationUs)
             }
+            // Parts the user deleted on the timeline are not exported; the rest renumber.
+            val excluded = job.excludedClips.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
+            if (excluded.isNotEmpty()) {
+                plans = plans.filter { it.index !in excluded }.mapIndexed { i, plan -> plan.copy(index = i + 1) }
+            }
             val bySize = job.modeType == ModeType.FILE_SIZE
             val clips = plans.map {
                 ClipEntity(
